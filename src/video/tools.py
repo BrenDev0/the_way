@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from openai import AsyncOpenAI
 
 from src.api_keys.domain import Provider
 from src.assistants.context import ToolContext
@@ -21,21 +22,33 @@ from src.core.exceptions import NotFoundError
 from src.core.tools.domain import Tool
 from src.projects.domain import ProjectFile
 
-from . import config, overlay
-from .tool_schemas import AddTextToVideo, AnimateImage, EditVideo, GenerateVideo
+from . import config, overlay, sound, speech
+from .tool_schemas import (
+    AddTextToVideo,
+    AddVoiceoverToVideo,
+    AnimateImage,
+    EditVideo,
+    GenerateVideo,
+    RemoveVideoAudio,
+)
 
 logger = logging.getLogger(__name__)
 
 # The tools that make a video. They are only ever used inside a background task (a clip takes
 # minutes, and a chat turn should not): the conversation is not given them.
 NAMES = (GenerateVideo.__name__, AnimateImage.__name__, EditVideo.__name__)
-LOCAL_NAMES = (AddTextToVideo.__name__,)
+LOCAL_NAMES = (AddTextToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__)
 
 NO_KEY = (
     "Video generation needs a fal key, and none has been set up for this organization. "
     "Tell them Xplorers sets keys up for their organization; do not try again."
 )
 
+
+NO_OPENAI_KEY = (
+    "A voiceover needs an OpenAI key, and none has been set up for this organization. "
+    "Tell them Xplorers sets keys up for their organization; do not try again."
+)
 
 STOPPED = (
     "The user stopped the work while this video was being made, so it was cancelled and nothing "
@@ -50,6 +63,10 @@ class FalError(Exception):
 
 def available(context: ToolContext) -> bool:
     return str(Provider.FAL) in context.credentials
+
+
+def voiceover_available(context: ToolContext) -> bool:
+    return str(Provider.OPENAI) in context.credentials
 
 
 def _option(value: Any, allowed: tuple[str, ...], fallback: str) -> str:
@@ -107,6 +124,24 @@ def _preview_edit(
 ) -> str:
     references = f"\nReferences: {', '.join(reference_image_paths)}" if reference_image_paths else ""
     return f"From: {video_path}{references}\nTo: {_mp4(output_path)}\n\n{prompt}"
+
+
+def _lines(lines: list[Any]) -> list[dict[str, Any]]:
+    return [line if isinstance(line, dict) else line.model_dump() for line in lines]
+
+
+def _describe_voiceover(project: str, video_path: str, **_: Any) -> str:
+    return f"speak a voiceover over {video_path} in {project}"
+
+
+def _preview_voiceover(
+    project: str, video_path: str, lines: list[Any], voice: str = config.VOICEOVER_DEFAULT_VOICE,
+    delivery: str | None = None, speed: float = 1.0, keep_original_sound: bool = False, **_: Any,
+) -> str:
+    spoken = "\n".join(f"{float(line.get('start_seconds', 0)):g}s  {line['text']}" for line in _lines(lines))
+    how = f"voice {voice}, speed {speed:g}" + (f", {delivery}" if delivery else "")
+    kept = "the clip's own sound kept underneath" if keep_original_sound else "the clip's own sound replaced"
+    return f"Over: {video_path} -- {how}, {kept}\n\n{spoken}"
 
 
 def build(context: ToolContext) -> dict[str, Tool]:
@@ -339,6 +374,27 @@ def build(context: ToolContext) -> dict[str, Tool]:
 
 def build_local(context: ToolContext) -> dict[str, Tool]:
     files = context.files
+    credential = context.credentials.get(str(Provider.OPENAI))
+
+    async def destination(
+        project: str, video_path: str, output_path: str | None, suffix: str, overwrite: bool
+    ) -> str | tuple[Any, str, bytes]:
+        """Where the result goes and the clip it is made from, or the message saying why not."""
+        target = await files.project(project)
+        source, inner = await files.source(target, video_path)
+        default = PurePosixPath(inner.strip("/"))
+        path = _mp4(output_path or str(default.with_name(f"{default.stem}{suffix}.mp4")))
+        try:
+            existing = await files.entry(target, path)
+        except NotFoundError:
+            existing = None
+        if existing is not None and not overwrite and isinstance(existing, ProjectFile):
+            return (
+                f"{target.name}/{path} already exists. Pick another output_path, or pass "
+                "overwrite=true if the user wants it replaced."
+            )
+        _, clip = await files.read_bytes(source, inner, limit=config.MAX_VIDEO_BYTES)
+        return target, path, clip
 
     async def add_text_to_video(
         project: str,
@@ -355,21 +411,10 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
         fade_seconds: float = 0.25,
         overwrite: bool = False,
     ) -> str:
-        target = await files.project(project)
-        source, inner = await files.source(target, video_path)
-        default = PurePosixPath(inner.strip("/"))
-        path = _mp4(output_path or str(default.with_name(f"{default.stem}-con-texto.mp4")))
-        try:
-            existing = await files.entry(target, path)
-        except NotFoundError:
-            existing = None
-        if existing is not None and not overwrite and isinstance(existing, ProjectFile):
-            return (
-                f"{target.name}/{path} already exists. Pick another output_path, or pass "
-                "overwrite=true if the user wants it replaced."
-            )
-
-        _, clip = await files.read_bytes(source, inner, limit=config.MAX_VIDEO_BYTES)
+        placed = await destination(project, video_path, output_path, "-con-texto", overwrite)
+        if isinstance(placed, str):
+            return placed
+        target, path, clip = placed
         cards = [
             overlay.Card(
                 text=str(t["text"]), start=float(t.get("start_seconds", 0)),
@@ -392,7 +437,77 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             f"{info.width}x{info.height} clip of {info.seconds:.1f}s, {saved.size_bytes:,} bytes)"
         )
 
-    return {AddTextToVideo.__name__: Tool(schema=AddTextToVideo, handler=add_text_to_video)}
+    async def remove_video_audio(
+        project: str, video_path: str, output_path: str | None = None, overwrite: bool = False
+    ) -> str:
+        placed = await destination(project, video_path, output_path, "-sin-audio", overwrite)
+        if isinstance(placed, str):
+            return placed
+        target, path, clip = placed
+        try:
+            made, info = await sound.drop_audio(clip)
+        except (overlay.OverlayError, ValueError) as exc:
+            return f"Could not remove the sound: {exc}"
+        saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+        note = "" if info.audio else " (it had no sound already)"
+        return (
+            f"Saved {target.name}/{path}: a silent {info.width}x{info.height} clip of "
+            f"{info.seconds:.1f}s, {saved.size_bytes:,} bytes{note}"
+        )
+
+    async def add_voiceover_to_video(
+        project: str,
+        video_path: str,
+        lines: list[Any],
+        output_path: str | None = None,
+        voice: str = config.VOICEOVER_DEFAULT_VOICE,
+        delivery: str | None = None,
+        speed: float = 1.0,
+        keep_original_sound: bool = False,
+        original_volume: float = 0.25,
+        overwrite: bool = False,
+    ) -> str:
+        if credential is None:
+            return NO_OPENAI_KEY
+        placed = await destination(project, video_path, output_path, "-con-voz", overwrite)
+        if isinstance(placed, str):
+            return placed
+        target, path, clip = placed
+        said = _lines(lines)
+        api = AsyncOpenAI(api_key=credential.secret, timeout=config.VOICEOVER_REQUEST_TIMEOUT_SECONDS)
+        try:
+            spoken = [
+                sound.Spoken(
+                    await speech.speak(api, str(line["text"]), voice, speed, delivery),
+                    float(line.get("start_seconds", 0)),
+                )
+                for line in said
+            ]
+            made, info, voiced = await sound.lay_voice(clip, spoken, keep_original_sound, original_volume)
+        except (speech.SpeechError, overlay.OverlayError, ValueError) as exc:
+            return f"Could not add the voice: {exc}"
+        saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+        kept = " over the clip's own sound" if keep_original_sound and info.audio else ", replacing the clip's own sound"
+        return (
+            f"Saved {target.name}/{path}: {len(said)} line{'' if len(said) == 1 else 's'} spoken with the voice "
+            f"{voice}{kept}, on a clip of {info.seconds:.1f}s; the last line ends at {max(voiced.ends):.1f}s "
+            f"({saved.size_bytes:,} bytes)"
+        )
+
+    tools = {
+        AddTextToVideo.__name__: Tool(schema=AddTextToVideo, handler=add_text_to_video),
+        RemoveVideoAudio.__name__: Tool(schema=RemoveVideoAudio, handler=remove_video_audio),
+    }
+    if credential is not None:
+        tools[AddVoiceoverToVideo.__name__] = Tool(
+            schema=AddVoiceoverToVideo,
+            handler=add_voiceover_to_video,
+            requires_approval=True,
+            always_ask=True,
+            describe=_describe_voiceover,
+            preview=_preview_voiceover,
+        )
+    return tools
 
 
 def _reason(response: httpx.Response) -> str:

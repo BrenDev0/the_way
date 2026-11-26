@@ -102,3 +102,11 @@ FFPROBE = "ffprobe"
 PROBE_TIMEOUT_SECONDS = 30
 TEXT_TIMEOUT_SECONDS = 10 * 60
 MAX_TEXT_VIDEO_SIDE = 2560
+
+# Sound on a finished clip (sound.py): the audio track dropped, or a voice put over it.
+SOUND_TIMEOUT_SECONDS = 10 * 60
+VOICEOVER_MODEL = "gpt-4o-mini-tts"
+VOICEOVER_DEFAULT_VOICE = "cedar"
+VOICEOVER_REQUEST_TIMEOUT_SECONDS = 120
+# A voice may run this far past the last second before it counts as not fitting the clip.
+VOICEOVER_SLACK_SECONDS = 0.3

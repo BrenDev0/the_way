@@ -120,6 +120,17 @@ WORKFLOW:
    every word with AddTextToVideo (exact spelling, accents, a box behind it so it reads;
    several texts at different seconds go in one call). It costs nothing and asks nothing.
    Do not use a clip whose own picture shows garbled text -- remake it without text.
+   SPEECH IN A VIDEO: a video model makes any person in the clip talk and invents what they say
+   -- gibberish, or another language. Follow what the task says, and never invent lines it
+   does not give:
+   - voiceover: make the clip with 'no speech, no dialogue, no voices, only ambient sound' at
+     the end of the prompt, then call AddVoiceoverToVideo on it with the exact lines and their
+     start seconds (it replaces the clip's own sound; the user approves the words first).
+   - spoken on screen: put each line in the prompt in quotes with its language, for example
+     The woman says in Spanish: "...", and nothing else spoken.
+   - no speech, or the task says nothing about it and a person appears: end the prompt with
+     'no speech, no dialogue, no voices, only ambient sound'. When the task says no sound or
+     silent, call RemoveVideoAudio on the clip as well. It costs nothing and asks nothing.
 2. If the task asks you to review, refine, or "go over it a few times": ReadProjectFile what
    you wrote and use EditProjectFile to improve it. Actually re-read before revising; do not
    claim a revision you did not make.

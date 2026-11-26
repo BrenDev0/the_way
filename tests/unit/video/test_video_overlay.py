@@ -42,7 +42,7 @@ def ffmpeg(monkeypatch):
             Path(args[-1]).write_bytes(b"result mp4")
         return state.code, b"", b"boom: bad filter"
 
-    monkeypatch.setattr(overlay, "_exec", fake)
+    monkeypatch.setattr(overlay, "execute", fake)
     return state
 
 

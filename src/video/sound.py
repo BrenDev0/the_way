@@ -1,0 +1,119 @@
+"""Sound on a finished clip: its audio track dropped, or exact spoken lines laid over it.
+
+Video models invent speech whenever a person is on screen, and it comes out as gibberish or
+in the wrong language, so the words are spoken here instead and the clip's own voices are
+replaced.
+"""
+
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import config, overlay
+
+
+class SoundError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Spoken:
+    audio: bytes
+    start: float = 0.0
+
+
+@dataclass(frozen=True)
+class Voiced:
+    seconds: float
+    ends: list[float]
+
+
+async def _seconds_of(path: Path) -> float:
+    code, out, err = await overlay.execute(
+        [config.FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        config.PROBE_TIMEOUT_SECONDS,
+    )
+    try:
+        return float(out.decode().strip())
+    except ValueError as exc:
+        raise SoundError(f"the speech could not be read: {err.decode(errors='replace').strip()[-200:]}") from exc
+
+
+def silent_command(source: Path, target: Path) -> list[str]:
+    return [
+        config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(source),
+        "-map", "0:v", "-c:v", "copy", "-an", "-movflags", "+faststart", str(target),
+    ]
+
+
+def voice_command(
+    source: Path, speeches: list[Path], starts: list[float], seconds: float,
+    keep_original: bool, original_volume: float, target: Path,
+) -> list[str]:
+    args = [config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(source)]
+    for speech in speeches:
+        args += ["-i", str(speech)]
+
+    steps: list[str] = []
+    mixed: list[str] = []
+    if keep_original:
+        steps.append(f"[0:a]volume={original_volume:.3f},aresample=44100,aformat=channel_layouts=stereo[original]")
+        mixed.append("[original]")
+    for index, start in enumerate(starts, start=1):
+        delay = int(round(start * 1000))
+        steps.append(f"[{index}:a]aresample=44100,aformat=channel_layouts=stereo,adelay={delay}|{delay}[voice{index}]")
+        mixed.append(f"[voice{index}]")
+    steps.append(f"{''.join(mixed)}amix=inputs={len(mixed)}:duration=longest:normalize=0[sound]")
+
+    return [
+        *args, "-filter_complex", ";".join(steps), "-map", "0:v", "-map", "[sound]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{seconds:.3f}",
+        "-movflags", "+faststart", str(target),
+    ]
+
+
+async def drop_audio(data: bytes) -> tuple[bytes, overlay.VideoInfo]:
+    with tempfile.TemporaryDirectory(prefix="video-sound-") as folder:
+        root = Path(folder)
+        source, target = root / "source", root / "result.mp4"
+        source.write_bytes(data)
+        info = await overlay.probe(source)
+        code, _, err = await overlay.execute(silent_command(source, target), config.SOUND_TIMEOUT_SECONDS)
+        if code != 0 or not target.exists():
+            raise SoundError(f"ffmpeg could not remove the sound: {err.decode(errors='replace').strip()[-300:]}")
+        return target.read_bytes(), info
+
+
+async def lay_voice(
+    data: bytes, lines: list[Spoken], keep_original: bool, original_volume: float
+) -> tuple[bytes, overlay.VideoInfo, Voiced]:
+    with tempfile.TemporaryDirectory(prefix="video-voice-") as folder:
+        root = Path(folder)
+        source, target = root / "source", root / "result.mp4"
+        source.write_bytes(data)
+        info = await overlay.probe(source)
+
+        speeches, ends = [], []
+        for number, line in enumerate(lines, start=1):
+            speech = root / f"speech{number}.mp3"
+            speech.write_bytes(line.audio)
+            length = await _seconds_of(speech)
+            if line.start >= info.seconds:
+                raise SoundError(f"line {number} starts at {line.start:g}s but the clip is only {info.seconds:.1f}s long")
+            end = line.start + length
+            if end > info.seconds + config.VOICEOVER_SLACK_SECONDS:
+                raise SoundError(
+                    f"line {number} takes {length:.1f}s to say and would end at {end:.1f}s, past the end of "
+                    f"the {info.seconds:.1f}s clip. Shorten it, start it earlier, or raise the speed."
+                )
+            speeches.append(speech)
+            ends.append(end)
+
+        command = voice_command(
+            source, speeches, [line.start for line in lines], info.seconds,
+            keep_original and info.audio, original_volume, target,
+        )
+        code, _, err = await overlay.execute(command, config.SOUND_TIMEOUT_SECONDS)
+        if code != 0 or not target.exists():
+            raise SoundError(f"ffmpeg could not add the voice: {err.decode(errors='replace').strip()[-300:]}")
+        return target.read_bytes(), info, Voiced(info.seconds, ends)

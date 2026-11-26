@@ -45,21 +45,22 @@ class VideoInfo:
     width: int
     height: int
     seconds: float
+    audio: bool = False
 
 
-async def _exec(args: list[str], timeout: float) -> tuple[int, bytes, bytes]:
+async def execute(args: list[str], timeout: float) -> tuple[int, bytes, bytes]:
     try:
         process = await asyncio.create_subprocess_exec(
             *args, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
     except FileNotFoundError as exc:
-        raise OverlayError(f"{args[0]} is not installed on the server, so text cannot be added to a video") from exc
+        raise OverlayError(f"{args[0]} is not installed on the server, so this video work cannot be done") from exc
     try:
         out, err = await asyncio.wait_for(process.communicate(), timeout)
     except TimeoutError as exc:
         process.kill()
         await process.wait()
-        raise OverlayError(f"adding the text took longer than {int(timeout)} seconds; try a shorter clip") from exc
+        raise OverlayError(f"the video work took longer than {int(timeout)} seconds; try a shorter clip") from exc
     except asyncio.CancelledError:
         process.kill()
         await process.wait()
@@ -75,7 +76,7 @@ def _rotation(stream: dict[str, Any]) -> int:
 
 
 async def probe(path: Path) -> VideoInfo:
-    code, out, err = await _exec(
+    code, out, err = await execute(
         [config.FFPROBE, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
         config.PROBE_TIMEOUT_SECONDS,
     )
@@ -91,7 +92,7 @@ async def probe(path: Path) -> VideoInfo:
     # ffmpeg applies a phone clip's rotation tag, so the frame is the other way round
     if abs(_rotation(stream)) % 180 == 90:
         width, height = height, width
-    return VideoInfo(width, height, seconds)
+    return VideoInfo(width, height, seconds, any(s.get("codec_type") == "audio" for s in found["streams"]))
 
 
 def _card_picture(info: VideoInfo, card: Card, style: Style) -> bytes:
@@ -168,7 +169,7 @@ async def burn_text(data: bytes, cards: list[Card], style: Style) -> tuple[bytes
             picture.write_bytes(await asyncio.to_thread(_card_picture, info, card, style))
             pictures.append(picture)
 
-        code, _, err = await _exec(command(source, pictures, timings, style.fade, target), config.TEXT_TIMEOUT_SECONDS)
+        code, _, err = await execute(command(source, pictures, timings, style.fade, target), config.TEXT_TIMEOUT_SECONDS)
         if code != 0 or not target.exists():
             raise OverlayError(f"ffmpeg could not add the text: {err.decode(errors='replace').strip()[-300:]}")
         return target.read_bytes(), info

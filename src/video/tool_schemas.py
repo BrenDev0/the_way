@@ -14,7 +14,10 @@ PROMPT = (
     "text, signs, captions, logos or labels in the picture: a video model cannot spell and draws "
     "gibberish. Describe blank surfaces instead (a plain panel, an empty wall, a blank screen) "
     "and end the prompt with 'no text, no letters, no logos'; the words are added afterwards "
-    "with AddTextToVideo."
+    "with AddTextToVideo. SPEECH: the model makes any person talk and invents what they say "
+    "(gibberish, or another language). Unless the task gives exact lines, end the prompt with "
+    "'no speech, no dialogue, no voices, only ambient sound'. Given lines go in quotes with "
+    "their language: The woman says in Spanish: \"...\" -- and nothing else is spoken."
 )
 OUTPUT_PATH = "Where to save it inside the project, ending in .mp4 -- for example 'campana/teaser.mp4'."
 SECONDS = (
@@ -146,4 +149,69 @@ class AddTextToVideo(BaseModel):
     margin: int | None = Field(default=None, ge=0, description="Distance from the edge in pixels.")
     max_width: float = Field(default=0.9, ge=0.2, le=1, description="Widest the text may run, as a share of the video's width.")
     fade_seconds: float = Field(default=0.25, ge=0, le=2, description="Fade in and out of each text; 0 for a hard cut.")
+    overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
+
+
+class RemoveVideoAudio(BaseModel):
+    """Take the sound off a video clip in a project and save a new silent .mp4. Video models
+    invent speech whenever a person is on screen -- gibberish, or in another language -- so use
+    this on a clip that must have no voices, or whose own sound is not wanted. The picture is
+    not touched and it costs nothing. To put exact words over a clip instead, use
+    AddVoiceoverToVideo."""
+
+    project: str = Field(description=PROJECT)
+    video_path: str = Field(description="The clip (.mp4 or .mov), in that project or as project:<name>/<path>.")
+    output_path: str | None = Field(
+        default=None,
+        description="Where to save it, ending in .mp4. Defaults to the clip's name with '-sin-audio' added, beside it.",
+    )
+    overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
+
+
+Voice = Literal["cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse"]
+
+
+class VoiceLine(BaseModel):
+    """One thing said over the clip: the exact words and the second it starts."""
+
+    text: str = Field(
+        min_length=1, max_length=600,
+        description="The exact words, in the language they are spoken in, spelled and accented as they must sound",
+    )
+    start_seconds: float = Field(default=0, ge=0, description="Seconds into the clip when it starts; 0 is the first frame")
+
+
+class AddVoiceoverToVideo(BaseModel):
+    """Put an exact spoken voice over a video clip in a project and save a new .mp4. This is the
+    ONLY way to get exact words, in the right language, spoken in a video: a model that generates
+    video makes people say made-up things. Make the clip with nobody speaking and add the words
+    here. The clip's own sound is replaced by the voice, unless keep_original_sound keeps it
+    quietly underneath (music, ambience).
+
+    The user approves every call and sees the words first, so write the lines in full, in the
+    client's language, and fit them to the clip: about 2.5 words a second. A line that would end
+    after the clip does is refused. It costs a few cents; the picture is not touched.
+    For on-screen talking with moving lips use GenerateVideo with the lines in its prompt instead."""
+
+    project: str = Field(description=PROJECT)
+    video_path: str = Field(description="The clip (.mp4 or .mov), in that project or as project:<name>/<path>.")
+    lines: list[VoiceLine] = Field(
+        min_length=1, max_length=12, description="What is said, each line with the second it starts"
+    )
+    output_path: str | None = Field(
+        default=None,
+        description="Where to save it, ending in .mp4. Defaults to the clip's name with '-con-voz' added, beside it.",
+    )
+    voice: Voice = Field(default="cedar", description="The voice: cedar and onyx deep, marin and coral warm, nova bright.")
+    delivery: str | None = Field(
+        default=None,
+        max_length=300,
+        description="How to say it, in plain words: tone, accent, pace -- e.g. 'warm and calm, neutral Latin American Spanish'.",
+    )
+    speed: float = Field(default=1.0, ge=0.7, le=1.3, description="Speaking speed; 1.0 is natural.")
+    keep_original_sound: bool = Field(
+        default=False,
+        description="Keep the clip's own sound quietly under the voice. Leave false when the clip has people who might speak, so their invented speech is gone.",
+    )
+    original_volume: float = Field(default=0.25, ge=0.05, le=1, description="Volume of the kept sound, 1 being as it was.")
     overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
