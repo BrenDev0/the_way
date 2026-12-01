@@ -430,6 +430,7 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
         project: str,
         video_path: str,
         texts: list[dict[str, Any]],
+        position: str = "bottom",
         output_path: str | None = None,
         size: int | None = None,
         color: str = "white",
@@ -449,7 +450,7 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             overlay.Card(
                 text=str(t["text"]), start=float(t.get("start_seconds", 0)),
                 end=None if t.get("end_seconds") is None else float(t["end_seconds"]),
-                position=str(t.get("position", "bottom")),
+                position=str(t.get("position") or position),
             )
             for t in (card if isinstance(card, dict) else card.model_dump() for card in texts)
         ]

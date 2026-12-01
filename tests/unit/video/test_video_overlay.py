@@ -106,6 +106,24 @@ async def test_every_text_becomes_a_picture_the_size_of_the_clip_laid_over_it(ff
     assert "Campana/clip-con-texto.mp4" in result and "2 texts" in result and "480x848" in result
 
 
+async def test_one_position_for_the_whole_clip_applies_unless_a_text_names_its_own(ffmpeg, monkeypatch):
+    seen = []
+    original = overlay._card_picture
+
+    def spy(info, card_, style):
+        seen.append(card_.position)
+        return original(info, card_, style)
+
+    monkeypatch.setattr(overlay, "_card_picture", spy)
+
+    await handler(FakeFiles())(
+        project="Campana", video_path="clip.mp4", position="top",
+        texts=[card(), card(text="Abajo", start_seconds=2, position="bottom")],
+    )
+
+    assert seen == ["top", "bottom"]
+
+
 async def test_the_text_picture_is_transparent_with_the_words_drawn_on_it(ffmpeg, monkeypatch):
     drawn = {}
     original = overlay._card_picture

@@ -117,7 +117,7 @@ class TextCard(BaseModel):
     end_seconds: float | None = Field(
         default=None, gt=0, description="Seconds into the clip when it disappears. Leave it out to keep it to the end."
     )
-    position: Position = Field(default="bottom")
+    position: Position | None = Field(default=None, description="Where this text goes; left out, it takes the clip-wide position.")
 
 
 class AddTextToVideo(BaseModel):
@@ -134,6 +134,7 @@ class AddTextToVideo(BaseModel):
     project: str = Field(description=PROJECT)
     video_path: str = Field(description="The clip (.mp4 or .mov), in that project or as project:<name>/<path>.")
     texts: list[TextCard] = Field(min_length=1, max_length=12, description="What to show, each with its own seconds and position")
+    position: Position = Field(default="bottom", description="Where every text goes unless it names its own position.")
     output_path: str | None = Field(
         default=None,
         description="Where to save it, ending in .mp4. Defaults to the clip's name with '-con-texto' added, beside it.",
