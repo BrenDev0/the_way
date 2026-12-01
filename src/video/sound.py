@@ -63,7 +63,8 @@ def voice_command(
         delay = int(round(start * 1000))
         steps.append(f"[{index}:a]aresample=44100,aformat=channel_layouts=stereo,adelay={delay}|{delay}[voice{index}]")
         mixed.append(f"[voice{index}]")
-    steps.append(f"{''.join(mixed)}amix=inputs={len(mixed)}:duration=longest:normalize=0[sound]")
+    steps.append(f"{''.join(mixed)}amix=inputs={len(mixed)}:duration=longest:normalize=0[mix]")
+    steps.append(f"[mix]loudnorm=I={config.VOICEOVER_LOUDNESS_LUFS}:TP=-1.5:LRA=11,aresample=44100[sound]")
 
     return [
         *args, "-filter_complex", ";".join(steps), "-map", "0:v", "-map", "[sound]",
@@ -95,6 +96,12 @@ async def lay_voice(
 
         speeches, ends = [], []
         for number, line in enumerate(lines, start=1):
+            if ends and line.start < ends[-1] - config.VOICEOVER_SLACK_SECONDS:
+                raise SoundError(
+                    f"line {number - 1} runs until {ends[-1]:.1f}s but line {number} starts at {line.start:g}s, "
+                    "so they would talk over each other. Start line "
+                    f"{number} later, shorten line {number - 1}, or give the lines in the order they are said."
+                )
             speech = root / f"speech{number}.mp3"
             speech.write_bytes(line.audio)
             length = await _seconds_of(speech)

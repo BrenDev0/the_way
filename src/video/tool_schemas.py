@@ -189,8 +189,11 @@ class AddVoiceoverToVideo(BaseModel):
     quietly underneath (music, ambience).
 
     The user approves every call and sees the words first, so write the lines in full, in the
-    client's language, and fit them to the clip: about 2.5 words a second. A line that would end
-    after the clip does is refused. It costs a few cents; the picture is not touched.
+    client's language, and fit them to the clip: at a natural pace about 2 words a second, so a
+    6 s clip holds about 10 words and an 8 s clip about 14 -- leave a pause between lines instead
+    of filling every second, and lengthen the clip rather than speed the voice up. A line that
+    would end after the clip does, or over the next line, is refused. The voice is levelled to a
+    normal loudness. It costs a few cents; the picture is not touched.
     For on-screen talking with moving lips use GenerateVideo with the lines in its prompt instead."""
 
     project: str = Field(description=PROJECT)
@@ -200,15 +203,17 @@ class AddVoiceoverToVideo(BaseModel):
     )
     output_path: str | None = Field(
         default=None,
-        description="Where to save it, ending in .mp4. Defaults to the clip's name with '-con-voz' added, beside it.",
+        description="Where to save it in this project, ending in .mp4, as a plain path like 'gre-final.mp4' "
+        "(no project: prefix, no < > : \" \\ | ? *). Defaults to the clip's name with '-con-voz' added, beside it.",
     )
     voice: Voice = Field(default="cedar", description="The voice: cedar and onyx deep, marin and coral warm, nova bright.")
     delivery: str | None = Field(
         default=None,
         max_length=300,
-        description="How to say it, in plain words: tone, accent, pace -- e.g. 'warm and calm, neutral Latin American Spanish'.",
+        description="How to say it, in plain words: tone, accent, pace -- e.g. 'warm and calm, neutral Latin American Spanish'. "
+        "Left out, it is calm and unhurried with short pauses.",
     )
-    speed: float = Field(default=1.0, ge=0.7, le=1.3, description="Speaking speed; 1.0 is natural.")
+    speed: float = Field(default=1.0, ge=0.7, le=1.3, description="Speaking speed; 1.0 is natural. Stay at or below 1.1: faster sounds rushed.")
     keep_original_sound: bool = Field(
         default=False,
         description="Keep the clip's own sound quietly under the voice. Leave false when the clip has people who might speak, so their invented speech is gone.",

@@ -12,7 +12,7 @@ from src.assistants.context import Credential, ToolContext
 from src.background import config as background_config
 from src.background import prompt as background_prompt
 from src.conversations import prompt as conversation_prompt
-from src.core.exceptions import NotFoundError
+from src.core.exceptions import NotFoundError, ValidationError
 from src.video import overlay, sound, speech
 from src.video import tools as video_tools
 from src.video.tool_schemas import AddVoiceoverToVideo, GenerateVideo, RemoveVideoAudio
@@ -180,6 +180,83 @@ async def test_a_line_that_would_run_past_the_clip_is_refused_and_nothing_is_sav
     assert "Could not add the voice" in result and "line 1" in result and "past the end" in result
     assert files.written == {}
     assert not any(call[0] == "ffmpeg" for call in ffmpeg.calls)
+
+
+async def test_a_line_that_would_talk_over_the_next_is_refused(ffmpeg, said):
+    ffmpeg.speech_seconds = [4.0, 2.0]
+    files = FakeFiles()
+
+    result = await tools(files)["AddVoiceoverToVideo"].handler(
+        project="Campana", video_path="clip.mp4", lines=[line(), line("Segunda", start_seconds=2)]
+    )
+
+    assert "talk over each other" in result and "line 1" in result
+    assert files.written == {}
+
+
+async def test_the_mix_is_levelled_to_a_normal_loudness(ffmpeg, said):
+    await tools(FakeFiles())["AddVoiceoverToVideo"].handler(project="Campana", video_path="clip.mp4", lines=[line()])
+
+    graph = ffmpeg.calls[-1][ffmpeg.calls[-1].index("-filter_complex") + 1]
+    assert "loudnorm=I=-16" in graph and graph.endswith("aresample=44100[sound]")
+
+
+async def test_an_output_path_with_a_project_prefix_is_saved_in_the_given_project(ffmpeg, said):
+    files = FakeFiles()
+
+    await tools(files)["AddVoiceoverToVideo"].handler(
+        project="Campana", video_path="clip.mp4", lines=[line()], output_path="project:Campana/final_test.mp4"
+    )
+
+    assert list(files.written) == ["Campana/final_test.mp4"]
+
+
+async def test_an_output_path_the_project_refuses_is_explained_not_buried(ffmpeg, said):
+    class Strict(FakeFiles):
+        async def entry(self, project, path):
+            raise ValidationError(message='A name cannot contain any of < > : " / \\ | ? *', code="project_name_invalid")
+
+    result = await tools(Strict())["AddVoiceoverToVideo"].handler(
+        project="Campana", video_path="clip.mp4", lines=[line()], output_path="a?b.mp4"
+    )
+
+    assert "output_path 'a?b.mp4' cannot be used" in result and "gre-final.mp4" in result and said == []
+
+
+async def test_speech_is_calm_and_unhurried_unless_told_otherwise():
+    sent = []
+
+    class Speech:
+        async def create(self, **kwargs):
+            sent.append(kwargs)
+            return SimpleNamespace(content=b"mp3")
+
+    client = SimpleNamespace(audio=SimpleNamespace(speech=Speech()))
+
+    await speech.speak(client, "Hola", "cedar", 1.0, None)  # type: ignore[arg-type]
+    await speech.speak(client, "Hola", "cedar", 1.0, "warm")  # type: ignore[arg-type]
+
+    assert "unhurried" in sent[0]["instructions"] and sent[1]["instructions"] == "warm"
+
+
+async def test_an_openai_400_is_logged_with_its_body_but_not_the_words(caplog):
+    import httpx
+    import openai
+
+    request = httpx.Request("POST", "https://api.openai.com/v1/audio/speech")
+    body = {"message": "invalid voice", "type": "invalid_request_error", "param": "voice"}
+
+    class Speech:
+        async def create(self, **kwargs):
+            raise openai.BadRequestError("invalid voice", response=httpx.Response(400, request=request), body=body)
+
+    client = SimpleNamespace(audio=SimpleNamespace(speech=Speech()))
+
+    with caplog.at_level("WARNING"), pytest.raises(speech.SpeechError):
+        await speech.speak(client, "texto privado", "cedar", 1.0, None)  # type: ignore[arg-type]
+
+    assert "status=400" in caplog.text and "param" in caplog.text and "voice=cedar" in caplog.text
+    assert "texto privado" not in caplog.text
 
 
 async def test_a_line_that_starts_after_the_clip_is_refused(ffmpeg, said):

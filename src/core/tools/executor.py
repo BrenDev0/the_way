@@ -1,5 +1,6 @@
 import asyncio
 import inspect
+import logging
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 
@@ -21,6 +22,8 @@ from .domain import (
     truncate,
 )
 from .ports import ApprovalGate, ToolEvents
+
+logger = logging.getLogger(__name__)
 
 # Every result lands in the conversation and is resent on every later step, so one
 # oversized page or dataset must not be allowed to swallow the context window.
@@ -158,6 +161,7 @@ class Executor:
             else:
                 output = await asyncio.to_thread(tool.handler, **call.args)
         except Exception as exc:  # noqa: BLE001
+            logger.warning("Tool %s failed: %s", call.name, _describe(exc), exc_info=True)
             return ToolResult(
                 tool_call_id=call.id,
                 content=truncate(_describe(exc), self._max_error_chars),

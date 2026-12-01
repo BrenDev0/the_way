@@ -1,9 +1,13 @@
 """The words of a voiceover, spoken by OpenAI's text-to-speech on the organization's key."""
 
+import logging
+
 import openai
 from openai import AsyncOpenAI
 
 from . import config
+
+logger = logging.getLogger(__name__)
 
 
 class SpeechError(Exception):
@@ -21,7 +25,7 @@ def _reason(exc: openai.APIError) -> str:
 
 
 async def speak(client: AsyncOpenAI, text: str, voice: str, speed: float, delivery: str | None) -> bytes:
-    extra = {"instructions": delivery} if delivery else {}
+    extra = {"instructions": delivery or config.VOICEOVER_DEFAULT_DELIVERY}
     try:
         response = await client.audio.speech.create(
             model=config.VOICEOVER_MODEL,
@@ -32,5 +36,10 @@ async def speak(client: AsyncOpenAI, text: str, voice: str, speed: float, delive
             **extra,  # type: ignore[arg-type]
         )
     except openai.APIError as exc:
+        logger.warning(
+            "OpenAI speech failed: %s status=%s body=%s model=%s voice=%s speed=%s chars=%d",
+            type(exc).__name__, getattr(exc, "status_code", None), getattr(exc, "body", None),
+            config.VOICEOVER_MODEL, voice, speed, len(text),
+        )
         raise SpeechError(_reason(exc)) from exc
     return response.content

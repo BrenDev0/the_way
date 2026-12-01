@@ -18,8 +18,9 @@ from openai import AsyncOpenAI
 
 from src.api_keys.domain import Provider
 from src.assistants.context import ToolContext
-from src.core.exceptions import NotFoundError
+from src.core.exceptions import NotFoundError, ValidationError
 from src.core.tools.domain import Tool
+from src.projects import html_images
 from src.projects.domain import ProjectFile
 
 from . import config, overlay, sound, speech
@@ -265,6 +266,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
                 body = await inputs(http, target)
                 made = await run(http, endpoint_of(config.MODELS_BY_KEY[model]), body)
         except FalError as exc:
+            logger.warning("Making the video failed: model=%s output=%s: %s", model, path, exc)
             return f"Making the video failed: {exc}"
         if isinstance(made, str):
             return made
@@ -383,11 +385,19 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
         target = await files.project(project)
         source, inner = await files.source(target, video_path)
         default = PurePosixPath(inner.strip("/"))
-        path = _mp4(output_path or str(default.with_name(f"{default.stem}{suffix}.mp4")))
+        wanted = output_path
+        if wanted and (ref := html_images.project_ref(wanted)):
+            wanted = ref[1]
+        path = _mp4(wanted or str(default.with_name(f"{default.stem}{suffix}.mp4")))
         try:
             existing = await files.entry(target, path)
         except NotFoundError:
             existing = None
+        except ValidationError as exc:
+            return (
+                f"output_path '{path}' cannot be used: {exc.message}. Give a plain path inside the "
+                "project, such as 'gre-final.mp4', with no project: prefix and none of < > : \" \\ | ? *"
+            )
         if existing is not None and not overwrite and isinstance(existing, ProjectFile):
             return (
                 f"{target.name}/{path} already exists. Pick another output_path, or pass "
@@ -485,6 +495,7 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             ]
             made, info, voiced = await sound.lay_voice(clip, spoken, keep_original_sound, original_volume)
         except (speech.SpeechError, overlay.OverlayError, ValueError) as exc:
+            logger.warning("Could not add the voice to %s/%s: %s", target.name, path, exc)
             return f"Could not add the voice: {exc}"
         saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
         kept = " over the clip's own sound" if keep_original_sound and info.audio else ", replacing the clip's own sound"
