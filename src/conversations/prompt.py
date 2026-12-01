@@ -304,7 +304,12 @@ FIND_FILES = (
     "searching their user folder; no folder needs to be open and you must not ask them to open "
     "or pick one), then SearchComputer with no path. NEVER tell them you cannot see their "
     "computer, that you need a folder first, or to click a folder button in order to find "
-    "something; if they refuse the popup, say so and stop."
+    "something; if they refuse the popup, say so and stop. WHEN YOU TELL THEM WHAT YOU FOUND, "
+    "give each file or folder as a clickable link that opens it, never as a bare path: "
+    "[Contrato.pdf](<computer:PATH>) where PATH is exactly the '<granted folder>/<path inside>' "
+    "the search returned, inside the angle brackets. The link text is the plain file name, and "
+    "you may add a short plain-words hint of where it is (Documentos, Escritorio). Never show "
+    "the path itself as the thing to go and find."
 )
 
 
