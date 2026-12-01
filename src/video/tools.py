@@ -25,6 +25,7 @@ from src.projects.domain import ProjectFile
 
 from . import config, overlay, sound, speech
 from .tool_schemas import (
+    AddLogoToVideo,
     AddTextToVideo,
     AddVoiceoverToVideo,
     AnimateImage,
@@ -38,7 +39,9 @@ logger = logging.getLogger(__name__)
 # The tools that make a video. They are only ever used inside a background task (a clip takes
 # minutes, and a chat turn should not): the conversation is not given them.
 NAMES = (GenerateVideo.__name__, AnimateImage.__name__, EditVideo.__name__)
-LOCAL_NAMES = (AddTextToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__)
+LOCAL_NAMES = (
+    AddTextToVideo.__name__, AddLogoToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__,
+)
 
 NO_KEY = (
     "Video generation needs a fal key, and none has been set up for this organization. "
@@ -77,6 +80,23 @@ def _option(value: Any, allowed: tuple[str, ...], fallback: str) -> str:
 def _mp4(path: str) -> str:
     path = str(path).strip().strip("/")
     return path if path.lower().endswith(".mp4") else f"{PurePosixPath(path).with_suffix('')}.mp4"
+
+
+def _pauses(starts: list[float], voiced: sound.Voiced) -> str:
+    """What to tell the agent when the voice leaves dead air: it cannot hear the result, and
+    a sentence split across lines with a long wait between them sounds broken."""
+    notes = []
+    for number, (end, start) in enumerate(zip(voiced.ends, starts[1:], strict=False), start=1):
+        if start - end > config.VOICEOVER_MAX_GAP_SECONDS:
+            notes.append(f"{start - end:.1f}s of silence between line {number} and line {number + 1}")
+    if voiced.seconds - max(voiced.ends) > config.VOICEOVER_MAX_TAIL_SECONDS:
+        notes.append(f"{voiced.seconds - max(voiced.ends):.1f}s of silence at the end")
+    if not notes:
+        return ""
+    return (
+        ". Heads up: " + "; ".join(notes) + ". Unless the user wants the pauses, redo it with the "
+        "sentence as one line, or start the lines closer together (overwrite=true)"
+    )
 
 
 def _seconds(model: config.VideoModel, seconds: Any) -> dict[str, Any]:
@@ -447,6 +467,40 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             f"{info.width}x{info.height} clip of {info.seconds:.1f}s, {saved.size_bytes:,} bytes)"
         )
 
+    async def add_logo_to_video(
+        project: str,
+        video_path: str,
+        logo_path: str,
+        output_path: str | None = None,
+        position: str = "bottom-right",
+        scale: float = 0.22,
+        opacity: float = 1.0,
+        margin: int | None = None,
+        start_seconds: float = 0,
+        end_seconds: float | None = None,
+        fade_seconds: float = 0.25,
+        overwrite: bool = False,
+    ) -> str:
+        placed = await destination(project, video_path, output_path, "-con-logo", overwrite)
+        if isinstance(placed, str):
+            return placed
+        target, path, clip = placed
+        source, inner = await files.source(target, logo_path)
+        _, logo = await files.read_bytes(source, inner, limit=config.MAX_IMAGE_BYTES)
+        try:
+            made, info = await overlay.burn_logo(
+                clip, logo, position=position, scale=scale, opacity=opacity, margin=margin,
+                start=start_seconds, end=end_seconds, fade=fade_seconds,
+            )
+        except (overlay.OverlayError, ValueError) as exc:
+            logger.warning("Could not add the logo to %s/%s: %s", target.name, path, exc)
+            return f"Could not add the logo: {exc}"
+        saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+        return (
+            f"Saved {target.name}/{path}: the logo at {position} on a {info.width}x{info.height} clip of "
+            f"{info.seconds:.1f}s, {saved.size_bytes:,} bytes"
+        )
+
     async def remove_video_audio(
         project: str, video_path: str, output_path: str | None = None, overwrite: bool = False
     ) -> str:
@@ -502,11 +556,12 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
         return (
             f"Saved {target.name}/{path}: {len(said)} line{'' if len(said) == 1 else 's'} spoken with the voice "
             f"{voice}{kept}, on a clip of {info.seconds:.1f}s; the last line ends at {max(voiced.ends):.1f}s "
-            f"({saved.size_bytes:,} bytes)"
+            f"({saved.size_bytes:,} bytes)" + _pauses([float(line.get("start_seconds", 0)) for line in said], voiced)
         )
 
     tools = {
         AddTextToVideo.__name__: Tool(schema=AddTextToVideo, handler=add_text_to_video),
+        AddLogoToVideo.__name__: Tool(schema=AddLogoToVideo, handler=add_logo_to_video),
         RemoveVideoAudio.__name__: Tool(schema=RemoveVideoAudio, handler=remove_video_audio),
     }
     if credential is not None:

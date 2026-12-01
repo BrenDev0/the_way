@@ -259,6 +259,57 @@ async def test_an_openai_400_is_logged_with_its_body_but_not_the_words(caplog):
     assert "texto privado" not in caplog.text
 
 
+async def test_dead_air_between_lines_or_at_the_end_is_reported_back(ffmpeg, said):
+    ffmpeg.speech_seconds = [2.0, 2.0]
+
+    result = await tools(FakeFiles())["AddVoiceoverToVideo"].handler(
+        project="Campana", video_path="clip.mp4", lines=[line(), line("Escríbenos", start_seconds=5)]
+    )
+
+    assert "3.0s of silence between line 1 and line 2" in result and "silence at the end" in result
+    assert "one line" in result
+
+
+async def test_a_voice_with_no_dead_air_reports_nothing_extra(ffmpeg, said):
+    ffmpeg.speech_seconds = [9.5]
+
+    result = await tools(FakeFiles())["AddVoiceoverToVideo"].handler(project="Campana", video_path="clip.mp4", lines=[line()])
+
+    assert "Heads up" not in result
+
+
+async def test_a_logo_file_is_laid_over_the_clip_for_the_seconds_asked(ffmpeg):
+    import io
+
+    from PIL import Image
+
+    logo = io.BytesIO()
+    Image.new("RGBA", (40, 20), (255, 0, 0, 255)).save(logo, "PNG")
+
+    class Files(FakeFiles):
+        async def read_bytes(self, project, path, limit):
+            return SimpleNamespace(name=path), logo.getvalue() if path.startswith("logo") else CLIP
+
+    files = Files()
+
+    result = await tools(files)["AddLogoToVideo"].handler(
+        project="Campana", video_path="clip.mp4", logo_path="logo.png", position="top-right", start_seconds=7
+    )
+
+    command = ffmpeg.calls[-1]
+    graph = command[command.index("-filter_complex") + 1]
+    assert "overlay=0:0" in graph and "between(t,7.000,10.000)" in graph
+    assert command[command.index("-c:a") + 1] == "copy"
+    assert files.written == {"Campana/clip-con-logo.mp4": (b"result mp4", "video/mp4")}
+    assert "Saved Campana/clip-con-logo.mp4" in result
+
+
+async def test_a_logo_that_is_not_an_image_is_a_message(ffmpeg):
+    result = await tools(FakeFiles())["AddLogoToVideo"].handler(project="Campana", video_path="clip.mp4", logo_path="logo.png")
+
+    assert result.startswith("Could not add the logo")
+
+
 async def test_a_line_that_starts_after_the_clip_is_refused(ffmpeg, said):
     result = await tools(FakeFiles())["AddVoiceoverToVideo"].handler(
         project="Campana", video_path="clip.mp4", lines=[line(start_seconds=11)]

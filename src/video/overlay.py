@@ -150,6 +150,40 @@ def _timings(cards: list[Card], info: VideoInfo) -> list[tuple[float, float]]:
     return timings
 
 
+def _logo_picture(info: VideoInfo, logo: bytes, position: str, scale: float, opacity: float, margin: int | None) -> bytes:
+    canvas = io.BytesIO()
+    Image.new("RGBA", (info.width, info.height), (0, 0, 0, 0)).save(canvas, "PNG")
+    drawn = image_ops.overlay(canvas.getvalue(), logo, position=position, scale=scale, opacity=opacity, margin=margin)
+    out = io.BytesIO()
+    drawn.save(out, "PNG")
+    return out.getvalue()
+
+
+async def burn_logo(
+    data: bytes, logo: bytes, *, position: str, scale: float, opacity: float, margin: int | None,
+    start: float, end: float | None, fade: float,
+) -> tuple[bytes, VideoInfo]:
+    with tempfile.TemporaryDirectory(prefix="video-logo-") as folder:
+        root = Path(folder)
+        source, picture, target = root / "source", root / "logo.png", root / "result.mp4"
+        source.write_bytes(data)
+        info = await probe(source)
+        if max(info.width, info.height) > config.MAX_TEXT_VIDEO_SIDE:
+            raise OverlayError(
+                f"the clip is {info.width}x{info.height}; a logo is added up to {config.MAX_TEXT_VIDEO_SIDE}px "
+                "on its longer side"
+            )
+        timings = _timings([Card("logo", start, end)], info)
+        try:
+            picture.write_bytes(await asyncio.to_thread(_logo_picture, info, logo, position, scale, opacity, margin))
+        except OSError as exc:
+            raise OverlayError("the logo file could not be read as an image (use a PNG, JPG or WebP)") from exc
+        code, _, err = await execute(command(source, [picture], timings, fade, target), config.TEXT_TIMEOUT_SECONDS)
+        if code != 0 or not target.exists():
+            raise OverlayError(f"ffmpeg could not add the logo: {err.decode(errors='replace').strip()[-300:]}")
+        return target.read_bytes(), info
+
+
 async def burn_text(data: bytes, cards: list[Card], style: Style) -> tuple[bytes, VideoInfo]:
     with tempfile.TemporaryDirectory(prefix="video-text-") as folder:
         root = Path(folder)

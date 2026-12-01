@@ -152,6 +152,31 @@ class AddTextToVideo(BaseModel):
     overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
 
 
+class AddLogoToVideo(BaseModel):
+    """Lay a brand's real logo file over a video clip in a project and save a new .mp4: in a
+    corner for the whole clip, or across the middle for the last seconds as a closing card. This
+    is the ONLY way to get a logo into a video. A video or image model cannot draw one -- it
+    makes an imitation with garbled letters -- so never ask for a logo in a prompt and never
+    generate a picture of one; use the logo file from the brand's library folder (a PNG with
+    transparency works best). The sound is kept as it is and it costs nothing."""
+
+    project: str = Field(description=PROJECT)
+    video_path: str = Field(description="The clip (.mp4 or .mov), in that project or as project:<name>/<path>.")
+    logo_path: str = Field(description="The logo image, in that project or as project:<name>/<path>.")
+    output_path: str | None = Field(
+        default=None,
+        description="Where to save it, ending in .mp4, as a plain path. Defaults to the clip's name with '-con-logo' added, beside it.",
+    )
+    position: Position = Field(default="bottom-right")
+    scale: float = Field(default=0.22, gt=0, le=1, description="The logo's width as a share of the video's: 0.22 is about a fifth.")
+    opacity: float = Field(default=1.0, ge=0, le=1)
+    margin: int | None = Field(default=None, ge=0, description="Distance from the edge in pixels.")
+    start_seconds: float = Field(default=0, ge=0, description="Seconds into the clip when it appears; 0 is the first frame.")
+    end_seconds: float | None = Field(default=None, gt=0, description="When it disappears. Leave it out to keep it to the end.")
+    fade_seconds: float = Field(default=0.25, ge=0, le=2, description="Fade in and out; 0 for a hard cut.")
+    overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
+
+
 class RemoveVideoAudio(BaseModel):
     """Take the sound off a video clip in a project and save a new silent .mp4. Video models
     invent speech whenever a person is on screen -- gibberish, or in another language -- so use
@@ -189,7 +214,9 @@ class AddVoiceoverToVideo(BaseModel):
     quietly underneath (music, ambience).
 
     The user approves every call and sees the words first, so write the lines in full, in the
-    client's language, and fit them to the clip: at a natural pace about 2 words a second, so a
+    client's language. A sentence is ONE line: never cut a sentence into lines, or the voice
+    stops and restarts with a gap in the middle. Use several lines only for separate sentences
+    that really are seconds apart. Fit them to the clip: at a natural pace about 2 words a second, so a
     6 s clip holds about 10 words and an 8 s clip about 14 -- leave a pause between lines instead
     of filling every second, and lengthen the clip rather than speed the voice up. A line that
     would end after the clip does, or over the next line, is refused. The voice is levelled to a

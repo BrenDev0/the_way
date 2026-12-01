@@ -40,6 +40,7 @@ TOOLS = frozenset(
         "AddTextToImage",
         "OverlayImage",
         "AddTextToVideo",
+        "AddLogoToVideo",
         "RemoveVideoAudio",
         # Always ask: the worker suspends on these until the user approves (see jobs.py).
         "GenerateImages",

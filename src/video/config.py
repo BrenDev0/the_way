@@ -110,5 +110,8 @@ VOICEOVER_DEFAULT_VOICE = "cedar"
 VOICEOVER_REQUEST_TIMEOUT_SECONDS = 120
 VOICEOVER_DEFAULT_DELIVERY = "Calm, natural and unhurried, clearly articulated, with a short pause between phrases."
 VOICEOVER_LOUDNESS_LUFS = -16
+# Dead air past these is reported back to the agent: between two lines, and after the last.
+VOICEOVER_MAX_GAP_SECONDS = 1.0
+VOICEOVER_MAX_TAIL_SECONDS = 1.5
 # A voice may run this far past the last second before it counts as not fitting the clip.
 VOICEOVER_SLACK_SECONDS = 0.3

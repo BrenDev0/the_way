@@ -120,6 +120,12 @@ WORKFLOW:
    every word with AddTextToVideo (exact spelling, accents, a box behind it so it reads;
    several texts at different seconds go in one call). It costs nothing and asks nothing.
    Do not use a clip whose own picture shows garbled text -- remake it without text.
+   A BRAND'S LOGO: never describe one in a prompt and never make a picture of one with
+   GenerateImages or EditImage (a title card, an end card, a "logo on frame" image) -- the
+   result is an imitation with garbled letters. Find the real logo file in the brand's library
+   folder and lay it on the finished clip with AddLogoToVideo, in a corner for the whole clip
+   or across the middle for the last seconds. If the library has no logo file, leave the logo
+   out and say so in the report. Captions appear in the order the words are spoken.
    SPEECH IN A VIDEO: a video model makes any person in the clip talk and invents what they say
    -- gibberish, or another language. Follow what the task says, and never invent lines it
    does not give:
