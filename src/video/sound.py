@@ -94,7 +94,8 @@ async def lay_voice(
         source.write_bytes(data)
         info = await overlay.probe(source)
 
-        speeches, ends = [], []
+        speeches: list[Path] = []
+        ends: list[float] = []
         for number, line in enumerate(lines, start=1):
             if ends and line.start < ends[-1] - config.VOICEOVER_SLACK_SECONDS:
                 raise SoundError(
