@@ -16,10 +16,29 @@ class SoundError(ValueError):
     pass
 
 
+# A line that does not fit is fixed by saying less. Moving the clip around it, remaking it or
+# rushing the voice changes what the user approved without them seeing why.
+FIX_BY_SHORTENING = (
+    " Keep the clip, the start seconds, the voice and the speed as approved: do not remake, "
+    "extend or re-edit the clip and do not speed the voice up. The retry is shown to the user "
+    "for approval, so put in adjustment_reason which words you cut and why."
+)
+
+
+def _shorter(number: int, text: str, length: float, room: float) -> str:
+    """How many words of a line fit in the seconds it has, at the pace it was actually said."""
+    words = len(text.split())
+    if not words or length <= 0:
+        return f"Shorten line {number} so it takes under {room:.1f}s to say."
+    fits = max(1, int(words * max(room, 0) / length))
+    return f"Shorten line {number} from {words} words to about {fits} (it has {room:.1f}s)."
+
+
 @dataclass(frozen=True)
 class Spoken:
     audio: bytes
     start: float = 0.0
+    text: str = ""
 
 
 @dataclass(frozen=True)
@@ -96,12 +115,15 @@ async def lay_voice(
 
         speeches: list[Path] = []
         ends: list[float] = []
+        lengths: list[float] = []
         for number, line in enumerate(lines, start=1):
             if ends and line.start < ends[-1] - config.VOICEOVER_SLACK_SECONDS:
+                before = lines[number - 2]
+                room = line.start - before.start + config.VOICEOVER_SLACK_SECONDS
                 raise SoundError(
                     f"line {number - 1} runs until {ends[-1]:.1f}s but line {number} starts at {line.start:g}s, "
-                    "so they would talk over each other. Start line "
-                    f"{number} later, shorten line {number - 1}, or give the lines in the order they are said."
+                    "so they would talk over each other. "
+                    + _shorter(number - 1, before.text, lengths[-1], room) + FIX_BY_SHORTENING
                 )
             speech = root / f"speech{number}.mp3"
             speech.write_bytes(line.audio)
@@ -110,12 +132,14 @@ async def lay_voice(
                 raise SoundError(f"line {number} starts at {line.start:g}s but the clip is only {info.seconds:.1f}s long")
             end = line.start + length
             if end > info.seconds + config.VOICEOVER_SLACK_SECONDS:
+                room = info.seconds - line.start + config.VOICEOVER_SLACK_SECONDS
                 raise SoundError(
                     f"line {number} takes {length:.1f}s to say and would end at {end:.1f}s, past the end of "
-                    f"the {info.seconds:.1f}s clip. Shorten it, start it earlier, or raise the speed."
+                    f"the {info.seconds:.1f}s clip. " + _shorter(number, line.text, length, room) + FIX_BY_SHORTENING
                 )
             speeches.append(speech)
             ends.append(end)
+            lengths.append(length)
 
         command = voice_command(
             source, speeches, [line.start for line in lines], info.seconds,

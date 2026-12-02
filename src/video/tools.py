@@ -9,6 +9,7 @@ key, as jobs on fal's queue: submitted, polled until done, then downloaded.
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -157,12 +158,65 @@ def _describe_voiceover(project: str, video_path: str, **_: Any) -> str:
 
 def _preview_voiceover(
     project: str, video_path: str, lines: list[Any], voice: str = config.VOICEOVER_DEFAULT_VOICE,
-    delivery: str | None = None, speed: float = 1.0, keep_original_sound: bool = False, **_: Any,
+    delivery: str | None = None, speed: float = 1.0, keep_original_sound: bool = False,
+    adjustment_reason: str | None = None, **_: Any,
 ) -> str:
     spoken = "\n".join(f"{float(line.get('start_seconds', 0)):g}s  {line['text']}" for line in _lines(lines))
     how = f"voice {voice}, speed {speed:g}" + (f", {delivery}" if delivery else "")
     kept = "the clip's own sound kept underneath" if keep_original_sound else "the clip's own sound replaced"
     return f"Over: {video_path} -- {how}, {kept}\n\n{spoken}"
+
+
+
+@dataclass(frozen=True)
+class _Refused:
+    """A voiceover the user approved that could not be laid on the clip: what was asked, and why not."""
+
+    args: dict[str, Any]
+    reason: str
+
+
+def _what_changed(before: dict[str, Any], now: dict[str, Any]) -> list[str]:
+    """Every difference from the approved attempt that the user would hear or see, worked out here
+    rather than left to the agent to report."""
+    changes = []
+    if before.get("video_path") != now.get("video_path"):
+        changes.append(f"the clip: {before.get('video_path')} -> {now.get('video_path')}")
+    for name, default in (("voice", config.VOICEOVER_DEFAULT_VOICE), ("speed", 1.0), ("delivery", None)):
+        if before.get(name, default) != now.get(name, default):
+            changes.append(f"{name}: {before.get(name, default)} -> {now.get(name, default)}")
+    old, new = _lines(before.get("lines") or []), _lines(now.get("lines") or [])
+    for number in range(1, max(len(old), len(new)) + 1):
+        was = old[number - 1] if number <= len(old) else None
+        is_ = new[number - 1] if number <= len(new) else None
+        if was is None:
+            changes.append(f"line {number} added: \"{is_['text']}\"")
+        elif is_ is None:
+            changes.append(f"line {number} removed: \"{was['text']}\"")
+        else:
+            if was["text"] != is_["text"]:
+                changes.append(
+                    f"line {number} ({len(str(was['text']).split())} -> {len(str(is_['text']).split())} words): "
+                    f"\"{was['text']}\" -> \"{is_['text']}\""
+                )
+            if float(was.get("start_seconds", 0)) != float(is_.get("start_seconds", 0)):
+                changes.append(
+                    f"line {number} start: {float(was.get('start_seconds', 0)):g}s -> "
+                    f"{float(is_.get('start_seconds', 0)):g}s"
+                )
+    return changes
+
+
+def _retry_notice(refused: _Refused, now: dict[str, Any]) -> str:
+    changes = _what_changed(refused.args, now)
+    why = (now.get("adjustment_reason") or "").strip() or "(the assistant gave no reason -- check the changes below)"
+    listed = "\n".join(f"- {change}" for change in changes) or "- nothing: it is the same as before and will be refused again"
+    return (
+        "RETRY -- CHANGED FROM WHAT YOU APPROVED\n"
+        f"The approved version was refused: {refused.reason}\n"
+        f"Why it was changed: {why}\n"
+        f"Changes:\n{listed}\n\n"
+    )
 
 
 def build(context: ToolContext) -> dict[str, Tool]:
@@ -531,9 +585,14 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
         keep_original_sound: bool = False,
         original_volume: float = 0.25,
         overwrite: bool = False,
+        adjustment_reason: str | None = None,
     ) -> str:
         if credential is None:
             return NO_OPENAI_KEY
+        asked = {
+            "video_path": video_path, "lines": _lines(lines), "voice": voice,
+            "speed": speed, "delivery": delivery,
+        }
         placed = await destination(project, video_path, output_path, "-con-voz", overwrite)
         if isinstance(placed, str):
             return placed
@@ -545,13 +604,17 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
                 sound.Spoken(
                     await speech.speak(api, str(line["text"]), voice, speed, delivery),
                     float(line.get("start_seconds", 0)),
+                    str(line["text"]),
                 )
                 for line in said
             ]
             made, info, voiced = await sound.lay_voice(clip, spoken, keep_original_sound, original_volume)
         except (speech.SpeechError, overlay.OverlayError, ValueError) as exc:
             logger.warning("Could not add the voice to %s/%s: %s", target.name, path, exc)
+            # the next attempt on this project is shown to the user against this one
+            refusals[project] = _Refused(asked, str(exc))
             return f"Could not add the voice: {exc}"
+        refusals.pop(project, None)
         saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
         kept = " over the clip's own sound" if keep_original_sound and info.audio else ", replacing the clip's own sound"
         return (
@@ -559,6 +622,15 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             f"{voice}{kept}, on a clip of {info.seconds:.1f}s; the last line ends at {max(voiced.ends):.1f}s "
             f"({saved.size_bytes:,} bytes)" + _pauses([float(line.get("start_seconds", 0)) for line in said], voiced)
         )
+
+    # A refused voiceover, kept for this run (a worker run builds its tools once), so the approval
+    # of the retry shows the refusal and every change -- whether or not the agent explains it.
+    refusals: dict[str, _Refused] = {}
+
+    def preview_voiceover(**args: Any) -> str:
+        refused = refusals.get(args.get("project", ""))
+        notice = _retry_notice(refused, args) if refused else ""
+        return notice + _preview_voiceover(**args)
 
     tools = {
         AddTextToVideo.__name__: Tool(schema=AddTextToVideo, handler=add_text_to_video),
@@ -572,7 +644,7 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             requires_approval=True,
             always_ask=True,
             describe=_describe_voiceover,
-            preview=_preview_voiceover,
+            preview=preview_voiceover,
         )
     return tools
 

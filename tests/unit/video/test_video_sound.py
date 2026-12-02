@@ -178,6 +178,8 @@ async def test_a_line_that_would_run_past_the_clip_is_refused_and_nothing_is_sav
     )
 
     assert "Could not add the voice" in result and "line 1" in result and "past the end" in result
+    assert "Shorten line 1" in result and "do not remake" in result and "adjustment_reason" in result
+    assert "raise the speed" not in result
     assert files.written == {}
     assert not any(call[0] == "ffmpeg" for call in ffmpeg.calls)
 
@@ -191,6 +193,7 @@ async def test_a_line_that_would_talk_over_the_next_is_refused(ffmpeg, said):
     )
 
     assert "talk over each other" in result and "line 1" in result
+    assert "Shorten line 1" in result and "adjustment_reason" in result
     assert files.written == {}
 
 
@@ -361,6 +364,51 @@ def test_a_voiceover_asks_the_user_every_time_and_shows_the_words_first():
     assert "0s  Hola, bienvenidos" in preview and "5.5s  Escríbenos" in preview
     assert "voice marin" in preview and "replaced" in preview
     assert "clip.mp4" in tool.describe(project="Campana", video_path="clip.mp4")
+    assert "RETRY" not in preview
+
+
+async def test_the_retry_after_a_refusal_shows_the_user_the_refusal_and_every_change(ffmpeg, said):
+    ffmpeg.speech_seconds = [4.0]
+    built = tools(FakeFiles())
+    tool = built["AddVoiceoverToVideo"]
+    long_line = "Escríbenos hoy mismo y recibe tu asesoría gratis"
+    await tool.handler(project="Campana", video_path="clip.mp4", lines=[line(long_line, start_seconds=7)])
+
+    preview = tool.preview(
+        project="Campana", video_path="clip.mp4", lines=[line("Escríbenos hoy", start_seconds=7)],
+        adjustment_reason="La línea 1 se pasaba del final del clip, así que la acorté.",
+    )
+
+    assert preview.startswith("RETRY -- CHANGED FROM WHAT YOU APPROVED")
+    assert "past the end" in preview
+    assert "Why it was changed: La línea 1 se pasaba" in preview
+    assert f'line 1 (8 -> 2 words): "{long_line}" -> "Escríbenos hoy"' in preview
+    assert preview.index("RETRY") < preview.index("7s  Escríbenos hoy")
+
+
+async def test_a_retry_with_no_reason_still_lists_what_changed_including_the_clip_and_speed(ffmpeg, said):
+    ffmpeg.speech_seconds = [4.0]
+    tool = tools(FakeFiles())["AddVoiceoverToVideo"]
+    await tool.handler(project="Campana", video_path="clip.mp4", lines=[line(start_seconds=7)])
+
+    preview = tool.preview(
+        project="Campana", video_path="clip-largo.mp4", speed=1.2, lines=[line(start_seconds=5)],
+    )
+
+    assert "the assistant gave no reason" in preview
+    assert "the clip: clip.mp4 -> clip-largo.mp4" in preview
+    assert "speed: 1.0 -> 1.2" in preview and "line 1 start: 7s -> 5s" in preview
+
+
+async def test_after_a_voice_that_fits_the_next_call_is_not_shown_as_a_retry(ffmpeg, said):
+    ffmpeg.speech_seconds = [4.0, 2.0]
+    tool = tools(FakeFiles())["AddVoiceoverToVideo"]
+    await tool.handler(project="Campana", video_path="clip.mp4", lines=[line(start_seconds=7)])
+    await tool.handler(project="Campana", video_path="clip.mp4", lines=[line(start_seconds=1)], overwrite=True)
+
+    preview = tool.preview(project="Campana", video_path="clip.mp4", lines=[line()])
+
+    assert "RETRY" not in preview
 
 
 def test_without_an_openai_key_there_is_no_voiceover_but_the_free_sound_tool_stays():

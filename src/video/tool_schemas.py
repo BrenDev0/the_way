@@ -219,9 +219,11 @@ class AddVoiceoverToVideo(BaseModel):
     stops and restarts with a gap in the middle. Use several lines only for separate sentences
     that really are seconds apart. Fit them to the clip: at a natural pace about 2 words a second, so a
     6 s clip holds about 10 words and an 8 s clip about 14 -- leave a pause between lines instead
-    of filling every second, and lengthen the clip rather than speed the voice up. A line that
-    would end after the clip does, or over the next line, is refused. The voice is levelled to a
-    normal loudness. It costs a few cents; the picture is not touched.
+    of filling every second. A line that would end after the clip does, or over the next line, is
+    refused; then shorten the words of that line and call again -- never remake, extend or re-edit
+    the clip to fit the voice, and never speed the voice up. Every change you make to the text or
+    the audio after a refusal goes in adjustment_reason, which the user reads before approving.
+    The voice is levelled to a normal loudness. It costs a few cents; the picture is not touched.
     For on-screen talking with moving lips use GenerateVideo with the lines in its prompt instead."""
 
     project: str = Field(description=PROJECT)
@@ -248,3 +250,10 @@ class AddVoiceoverToVideo(BaseModel):
     )
     original_volume: float = Field(default=0.25, ge=0.05, le=1, description="Volume of the kept sound, 1 being as it was.")
     overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
+    adjustment_reason: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Only when retrying after this tool refused the lines: what you changed from the lines, voice or speed "
+        "given in the task and why it was necessary, in the user's language -- e.g. 'Line 4 took 2.0s and ran 0.9s past "
+        "the 9s clip, so I cut it from 7 words to 4: ...'. Shown to the user above the words for approval.",
+    )

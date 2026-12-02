@@ -22,7 +22,9 @@ class StartBackgroundTask(BaseModel):
             "everything: the subject and scope, plus any constraint established earlier -- "
             "the language to write in, tone, target audience, output format, length, and "
             "which files or records to use. If the user has been writing in a language "
-            "other than English, state that language explicitly."
+            "other than English, state that language explicitly. When the work is for one "
+            "of the brands in the library, add a line 'Brand: <folder name>' so the worker "
+            "is given that brand's pack."
         )
     )
     skills: list[str] | None = Field(

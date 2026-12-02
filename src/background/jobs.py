@@ -36,6 +36,7 @@ from src.worker import dependencies as worker_dependencies
 
 from . import config, paused
 from . import use_cases as background_use_cases
+from .brand import brand_context
 from .domain import BackgroundTask, TaskStatus
 from .prompt import SYSTEM_PROMPT
 from .sqlalchemy import adapter
@@ -252,6 +253,9 @@ async def _work(
     knowledge = (
         "" if resumed else await knowledge_context(context)
     )
+    # the brand's pack, read here so every picture and clip is made in its look; a resumed
+    # run already has it in its messages
+    brand = "" if resumed else await brand_context(context, task.instructions)
     # stopped by the user and now carried on: the worker is told, so it does not start over
     carried_on = (
         replace(
@@ -265,6 +269,7 @@ async def _work(
         messages=[
             llm_domain.system(SYSTEM_PROMPT),
             *([llm_domain.system(knowledge)] if knowledge else []),
+            *([llm_domain.system(brand)] if brand else []),
             llm_domain.user(
                 f"Task folder: .the_way/{background_use_cases.task_path(task)}/\n\n"
                 f"Task:\n{task.instructions}"
