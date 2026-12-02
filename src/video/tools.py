@@ -189,8 +189,10 @@ def _what_changed(before: dict[str, Any], now: dict[str, Any]) -> list[str]:
     for number in range(1, max(len(old), len(new)) + 1):
         was = old[number - 1] if number <= len(old) else None
         is_ = new[number - 1] if number <= len(new) else None
-        if was is None:
+        if was is None and is_ is not None:
             changes.append(f"line {number} added: \"{is_['text']}\"")
+        elif was is None:
+            continue
         elif is_ is None:
             changes.append(f"line {number} removed: \"{was['text']}\"")
         else:
