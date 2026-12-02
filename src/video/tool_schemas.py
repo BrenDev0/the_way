@@ -64,7 +64,10 @@ class AnimateImage(BaseModel):
     photo, a generated image -- moving as the prompt says, and save it as an .mp4.
 
     Approval works as for GenerateVideo: every call asks, and the user picks the model.
-    The image sets the framing, so make or crop it to the shape wanted first."""
+    The image sets the framing, so it must already be the shape the clip needs: make it at
+    that shape (GenerateImages size 1024x1536 for vertical, 1536x1024 for horizontal) or crop
+    it with TransformImage crop_aspect. NEVER rotate an image to change its shape -- the
+    picture is then on its side, and so is the whole clip."""
 
     project: str = Field(description=PROJECT)
     image_path: str = Field(
@@ -75,6 +78,11 @@ class AnimateImage(BaseModel):
     end_image_path: str | None = Field(
         default=None,
         description="Optional image the clip should end on, for a transition between two frames.",
+    )
+    aspect_ratio: AspectRatio | None = Field(
+        default=None,
+        description="The shape the clip must have (9:16 for reels, stories and vertical posts). Give it "
+        "whenever the task names a shape: an image of another shape is refused before anything is paid for.",
     )
     seconds: int | None = Field(default=None, ge=3, le=30, description=SECONDS)
     model: Literal["kling-4", "kling-3", "seedance-2.5", "seedance-2.0"] = Field(
@@ -106,6 +114,32 @@ class EditVideo(BaseModel):
     )
     model: Literal["kling-4", "kling-omni"] = Field(
         default="kling-4", description=MODEL.format(options=f"{KLING_4} or {KLING_OMNI}.")
+    )
+
+
+class LipSyncVideo(BaseModel):
+    """Make the person in a clip say its voice track with matching lips, and save a new .mp4.
+    This is how a person speaks the EXACT words on screen: a video model told to speak invents
+    and mispronounces words, brand names above all. Three steps:
+    1. make the clip with the person facing the camera, face clearly visible and fairly large,
+       not speaking ('no speech, no dialogue, no voices, only ambient sound'), little head turning;
+    2. lay the exact words on it with AddVoiceoverToVideo;
+    3. call this on the clip that step 2 saved. The clip's sound is kept exactly as it is.
+    Every call asks the user, who picks the model; it costs about as much per second as the
+    price shown. Check the frames it returns: the mouth must move and the face must look natural."""
+
+    project: str = Field(description=PROJECT)
+    video_path: str = Field(
+        description="The clip with the voice already on it (from AddVoiceoverToVideo), in that project or "
+        "as project:<name>/<path>."
+    )
+    output_path: str = Field(description=OUTPUT_PATH)
+    model: Literal["veed-lipsync-2", "sync-3", "kling-lipsync"] = Field(
+        default="veed-lipsync-2",
+        description=MODEL.format(
+            options="veed-lipsync-2 ($0.07/s), sync-3 (highest quality, $8/min), or kling-lipsync "
+            "(cheapest; only clips of 2-10 s with sides of 720-1920 px)."
+        ),
     )
 
 

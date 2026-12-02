@@ -207,3 +207,40 @@ async def burn_text(data: bytes, cards: list[Card], style: Style) -> tuple[bytes
         if code != 0 or not target.exists():
             raise OverlayError(f"ffmpeg could not add the text: {err.decode(errors='replace').strip()[-300:]}")
         return target.read_bytes(), info
+
+
+async def frame_sheet(data: bytes, count: int = 3, height: int = 512) -> tuple[bytes, VideoInfo]:
+    """A few frames of a clip side by side, as one JPEG, for the agent to look at what it made.
+    It cannot watch a clip: without this a sideways picture or a sign of garbled letters
+    goes out as finished."""
+    with tempfile.TemporaryDirectory(prefix="video-frames-") as folder:
+        root = Path(folder)
+        source = root / "source"
+        source.write_bytes(data)
+        info = await probe(source)
+        pictures = []
+        for index in range(count):
+            moment = info.seconds * (index + 0.5) / count
+            shot = root / f"frame{index}.png"
+            await execute(
+                [config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{moment:.3f}",
+                 "-i", str(source), "-frames:v", "1", str(shot)],
+                config.PROBE_TIMEOUT_SECONDS,
+            )
+            if shot.exists():
+                picture = Image.open(shot).convert("RGB")
+                picture.thumbnail((height * 4, height))
+                pictures.append(picture)
+        if not pictures:
+            raise OverlayError("no frame could be taken from the clip")
+        gap = 8
+        sheet = Image.new(
+            "RGB", (sum(p.width for p in pictures) + gap * (len(pictures) - 1), max(p.height for p in pictures)), "white"
+        )
+        left = 0
+        for picture in pictures:
+            sheet.paste(picture, (left, 0))
+            left += picture.width + gap
+        out = io.BytesIO()
+        sheet.save(out, "JPEG", quality=80)
+        return out.getvalue(), info

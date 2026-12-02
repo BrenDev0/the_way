@@ -48,6 +48,7 @@ TOOLS = frozenset(
         "GenerateVideo",
         "AnimateImage",
         "EditVideo",
+        "LipSyncVideo",
         "AddVoiceoverToVideo",
         "WebSearch",
         "MapWebPages",

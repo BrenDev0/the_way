@@ -72,6 +72,40 @@ MODELS_BY_KEY = {
 }
 
 # Whoever approves picks among the models that do what the call asks.
+
+
+@dataclass(frozen=True)
+class LipSyncModel:
+    """A fal model that moves a person's lips to a voice track. Each takes the clip and the
+    audio as URLs (video_url, audio_url) and answers video.url. The limits are those its page
+    states; a clip outside them is refused before anything is paid for."""
+
+    label: str
+    endpoint: str
+    price: str
+    min_seconds: float = 0
+    max_seconds: float | None = None
+    min_side: int | None = None
+    max_side: int | None = None
+
+
+VEED_LIPSYNC_2 = "veed-lipsync-2"
+SYNC_3 = "sync-3"
+KLING_LIPSYNC = "kling-lipsync"
+
+LIPSYNC_BY_KEY = {
+    VEED_LIPSYNC_2: LipSyncModel(label="VEED Lipsync 2", endpoint="veed/lipsync/v2", price="$0.07 a second"),
+    SYNC_3: LipSyncModel(label="Sync 3", endpoint="fal-ai/sync-lipsync/v3", price="$8 a minute"),
+    KLING_LIPSYNC: LipSyncModel(
+        label="Kling LipSync",
+        endpoint="fal-ai/kling-video/lipsync/audio-to-video",
+        price="$0.014 a second, billed in 5 s steps",
+        min_seconds=2, max_seconds=10, min_side=720, max_side=1920,
+    ),
+}
+LIPSYNC_MODELS = tuple(LIPSYNC_BY_KEY)
+DEFAULT_LIPSYNC = VEED_LIPSYNC_2
+
 TEXT_MODELS = tuple(key for key, model in MODELS_BY_KEY.items() if model.text)
 IMAGE_MODELS = tuple(key for key, model in MODELS_BY_KEY.items() if model.image)
 EDIT_MODELS = tuple(key for key, model in MODELS_BY_KEY.items() if model.edit)

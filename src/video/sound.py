@@ -149,3 +149,44 @@ async def lay_voice(
         if code != 0 or not target.exists():
             raise SoundError(f"ffmpeg could not add the voice: {err.decode(errors='replace').strip()[-300:]}")
         return target.read_bytes(), info, Voiced(info.seconds, ends)
+
+
+async def voice_track(data: bytes) -> tuple[bytes, overlay.VideoInfo]:
+    """A clip's sound as a WAV, for a lip-sync model to move the lips to. Mono at 22.05 kHz so
+    a minute stays under the 5 MB some of them take; the clip's own track goes back on after."""
+    with tempfile.TemporaryDirectory(prefix="video-track-") as folder:
+        root = Path(folder)
+        source, target = root / "source", root / "voice.wav"
+        source.write_bytes(data)
+        info = await overlay.probe(source)
+        if not info.audio:
+            raise SoundError(
+                "the clip has no sound to move the lips to. Lay the exact words on it first with "
+                "AddVoiceoverToVideo, then lip-sync the clip that call saves."
+            )
+        command = [
+            config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(source),
+            "-vn", "-ac", "1", "-ar", "22050", "-c:a", "pcm_s16le", str(target),
+        ]
+        code, _, err = await overlay.execute(command, config.SOUND_TIMEOUT_SECONDS)
+        if code != 0 or not target.exists():
+            raise SoundError(f"the sound could not be taken from the clip: {err.decode(errors='replace').strip()[-300:]}")
+        return target.read_bytes(), info
+
+
+async def restore_track(synced: bytes, original: bytes) -> bytes:
+    """The lip-synced picture with the original clip's own sound track, untouched: the words
+    stay exactly as approved, at full quality, whatever the lip-sync model did to the audio."""
+    with tempfile.TemporaryDirectory(prefix="video-restore-") as folder:
+        root = Path(folder)
+        picture, sound_from, target = root / "synced", root / "original", root / "result.mp4"
+        picture.write_bytes(synced)
+        sound_from.write_bytes(original)
+        command = [
+            config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(picture), "-i", str(sound_from),
+            "-map", "0:v", "-map", "1:a", "-c", "copy", "-shortest", "-movflags", "+faststart", str(target),
+        ]
+        code, _, err = await overlay.execute(command, config.SOUND_TIMEOUT_SECONDS)
+        if code != 0 or not target.exists():
+            raise SoundError(f"the voice could not be put back: {err.decode(errors='replace').strip()[-300:]}")
+        return target.read_bytes()

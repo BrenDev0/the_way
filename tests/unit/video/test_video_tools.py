@@ -345,3 +345,166 @@ async def test_a_run_nobody_can_stop_waits_as_before(fal):
 
 def test_the_stopped_message_tells_the_agent_not_to_start_over():
     assert "Do not ask" in video_tools.STOPPED
+
+
+def png(width: int, height: int) -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "white").save(out, "PNG")
+    return out.getvalue()
+
+
+@pytest.fixture
+def frames(monkeypatch):
+    """The frames of a made clip, as if ffmpeg had taken them from a clip of the given size."""
+    from src.video import overlay
+
+    size = {"width": 1080, "height": 1920}
+
+    async def sheet(data):
+        return png(30, 20), overlay.VideoInfo(size["width"], size["height"], 15.0, True)
+
+    monkeypatch.setattr(overlay, "frame_sheet", sheet)
+    return size
+
+
+async def test_a_made_clip_comes_back_with_its_frames_and_what_to_check_in_them(fal, frames):
+    generate = video_tools.build(context(FakeFiles()))["GenerateVideo"].handler
+
+    result = await generate(project="Campana", prompt="p", output_path="a.mp4", aspect_ratio="9:16")
+
+    assert result.text.startswith("Made with") and "1080x1920 (vertical)" in result.text
+    assert "on their side" in result.text and "no letters" in result.text and "INCOMPLETE" in result.text
+    assert len(result.images) == 1 and result.images[0].mime_type == "image/jpeg"
+    assert "WAS ASKED FOR" not in result.text
+
+
+async def test_a_clip_of_the_wrong_shape_is_called_out(fal, frames):
+    frames.update(width=1920, height=1080)
+    generate = video_tools.build(context(FakeFiles()))["GenerateVideo"].handler
+
+    result = await generate(project="Campana", prompt="p", output_path="a.mp4", aspect_ratio="9:16")
+
+    assert "IT IS HORIZONTAL BUT 9:16 (vertical) WAS ASKED FOR" in result.text
+
+
+async def test_frames_that_cannot_be_taken_never_cost_the_clip(fal, monkeypatch):
+    from src.video import overlay
+
+    async def broken(data):
+        raise FileNotFoundError("ffmpeg")
+
+    monkeypatch.setattr(overlay, "frame_sheet", broken)
+    files = FakeFiles()
+
+    result = await video_tools.build(context(files))["GenerateVideo"].handler(project="Campana", prompt="p", output_path="a.mp4")
+
+    assert result.startswith("Made with") and "No frames could be taken" in result and len(files.written) == 1
+
+
+async def test_a_start_image_of_the_wrong_shape_is_refused_before_fal_is_paid(fal):
+    files = FakeFiles()
+    files.stored[("Campana", "fotos/estudio.png")] = (png(1536, 1024), "image/png")
+    animate = video_tools.build(context(files))["AnimateImage"].handler
+
+    result = await animate(
+        project="Campana", image_path="fotos/estudio.png", prompt="p", output_path="a.mp4", aspect_ratio="9:16"
+    )
+
+    assert result.startswith("Nothing was made or paid for") and "1536x1024 (horizontal)" in result
+    assert "crop_aspect '9:16'" in result and "Do not rotate" in result
+    assert fal.seen == [] and files.written == {}
+
+
+async def test_a_start_image_of_the_right_shape_is_animated(fal, frames):
+    files = FakeFiles()
+    files.stored[("Campana", "fotos/estudio.png")] = (png(1024, 1536), "image/png")
+    animate = video_tools.build(context(files))["AnimateImage"].handler
+
+    result = await animate(
+        project="Campana", image_path="fotos/estudio.png", prompt="p", output_path="a.mp4", aspect_ratio="9:16"
+    )
+
+    assert result.text.startswith("Made with") and len(files.written) == 1
+
+
+def test_rotating_a_picture_is_not_the_way_to_change_its_shape():
+    from src.media.tool_schemas import TransformImage
+    from src.video.tool_schemas import AnimateImage
+
+    assert "never to turn a horizontal picture into a vertical one" in TransformImage.model_fields["rotate"].description
+    assert "NEVER rotate" in (AnimateImage.__doc__ or "")
+
+
+@pytest.fixture
+def voiced(monkeypatch):
+    """The clip's voice taken off and put back, as if ffmpeg had done it, on a clip of the given size."""
+    from src.video import overlay, sound
+
+    clip = {"width": 1080, "height": 1920, "seconds": 9.0, "audio": True}
+    restored: list[tuple[bytes, bytes]] = []
+
+    async def voice_track(data):
+        if not clip["audio"]:
+            raise sound.SoundError("the clip has no sound to move the lips to. Lay the exact words on it first with AddVoiceoverToVideo")
+        return b"wav", overlay.VideoInfo(clip["width"], clip["height"], clip["seconds"], True)
+
+    async def restore_track(synced, original):
+        restored.append((synced, original))
+        return b"synced-with-our-voice"
+
+    monkeypatch.setattr(sound, "voice_track", voice_track)
+    monkeypatch.setattr(sound, "restore_track", restore_track)
+    return SimpleNamespace(clip=clip, restored=restored)
+
+
+async def test_lip_sync_sends_the_clip_and_its_voice_and_keeps_the_voice_exactly(fal, frames, voiced):
+    files = FakeFiles()
+    lip_sync = video_tools.build(context(files))["LipSyncVideo"].handler
+
+    result = await lip_sync(project="Borradores", video_path="clip.mp4", output_path="final.mp4")
+
+    submitted = [(url, body) for method, url, body in fal.seen if method == "POST" and url.startswith("https://queue.fal.run/")]
+    assert submitted == [("https://queue.fal.run/veed/lipsync/v2", {
+        "video_url": "https://files.fal/clip.mp4", "audio_url": "https://files.fal/voice.wav",
+    })]
+    assert voiced.restored == [(CLIP, b"mp4-bytes")]
+    assert files.written["Borradores/final.mp4"][0] == b"synced-with-our-voice"
+    assert result.text.startswith("Lips matched with VEED Lipsync 2") and "mouth is open" in result.text
+
+
+async def test_lip_sync_on_a_clip_with_no_voice_is_refused_before_fal_is_paid(fal, voiced):
+    voiced.clip["audio"] = False
+    files = FakeFiles()
+
+    result = await video_tools.build(context(files))["LipSyncVideo"].handler(
+        project="Borradores", video_path="clip.mp4", output_path="final.mp4"
+    )
+
+    assert result.startswith("Nothing was made or paid for") and "AddVoiceoverToVideo" in result
+    assert fal.seen == [] and files.written == {}
+
+
+async def test_a_clip_the_cheap_model_cannot_take_names_the_models_that_can(fal, voiced):
+    voiced.clip["seconds"] = 15.0
+    files = FakeFiles()
+
+    result = await video_tools.build(context(files))["LipSyncVideo"].handler(
+        project="Borradores", video_path="clip.mp4", output_path="final.mp4", model="kling-lipsync"
+    )
+
+    assert "Kling LipSync takes clips of 2-10 s and this one is 15.0 s" in result
+    assert "veed-lipsync-2 or sync-3" in result
+    assert fal.seen == [] and files.written == {}
+
+
+def test_lip_sync_asks_every_time_lets_the_user_pick_and_stays_out_of_the_chat():
+    tool = video_tools.build(context(FakeFiles()))["LipSyncVideo"]
+
+    assert tool.requires_approval and tool.always_ask
+    assert tool.choices == {"model": ("veed-lipsync-2", "sync-3", "kling-lipsync")}
+    assert "$8 a minute" in tool.preview(project="Borradores", video_path="clip.mp4", output_path="final.mp4")
+    assert "LipSyncVideo" in video_tools.NAMES and "LipSyncVideo" in background_config.TOOLS

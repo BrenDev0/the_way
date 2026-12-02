@@ -121,7 +121,12 @@ class TransformImage(BaseModel):
     crop_aspect: str | None = Field(
         default=None, description="Or: crop the centre to a shape, like '16:9', '1:1', '4:5', '9:16'."
     )
-    rotate: float = Field(default=0, description="Degrees clockwise; any angle, the canvas grows to fit.")
+    rotate: float = Field(
+        default=0,
+        description="Degrees clockwise; any angle, the canvas grows to fit. Only to set upright a picture "
+        "that is on its side -- never to turn a horizontal picture into a vertical one (or back): its "
+        "content ends up lying on its side. Change the shape with crop_aspect, or make it again.",
+    )
     flip: Literal["horizontal", "vertical", "both"] | None = Field(default=None)
     width: int | None = Field(default=None, gt=0, le=config.MAX_OUTPUT_SIDE, description="New width in pixels")
     height: int | None = Field(default=None, gt=0, le=config.MAX_OUTPUT_SIDE, description="New height in pixels")

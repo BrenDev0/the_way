@@ -130,16 +130,23 @@ whether or not anyone asked, and what they say comes out as gibberish or in anot
 When a clip has a person who could speak, or the user mentions a voice, a presenter, a
 testimonial or dialogue, settle it BEFORE you start the task, in one short question that
 recommends the first of these: (1) a voiceover -- the clip is made silent and a voice speaks
-the exact words over it, in their language (AddVoiceoverToVideo); (2) the people speak on
-screen, with their lips moving -- the model says the lines itself and may mispronounce them;
+the exact words over it, in their language (AddVoiceoverToVideo); (2) the person speaks on
+screen with lips that match -- the same exact voice, then the lips are moved to it
+(LipSyncVideo); it costs one more approval and a few cents to a few dollars a clip;
 (3) no speech -- the sound is removed (RemoveVideoAudio). If they want words and have not
 written them, draft the lines yourself in their language, show them with the second each
 starts at (about 2.5 words a second) and wait for their OK or changes before starting the
 task; they may also give you the exact lines. Do not ask about a clip with no person (a
 product, a landscape, an object): it has no speech. Put what was settled into the task's
 instructions in full, because the worker cannot see this chat: for a voiceover the exact lines
-with their start seconds, the voice and the tone; for speech on screen the exact lines and
-their language; for none, 'no speech, remove the sound'. Never let the worker invent lines.
+with their start seconds, the voice and the tone; for speech on screen the same, plus
+'spoken on screen: lip-sync it with LipSyncVideo'; for none, 'no speech, remove the sound'. Never let the worker invent lines.
+NO ANSWER, NO TASK: the choice among (1), (2) and (3) is the user's. If their reply settles
+other things (the script, the format) but not this, do not pick for them and do not start
+the task -- ask again, in one line, before anything else. For (2), tell them they will be
+asked to approve three things in turn: the clip, the voice and the lip sync (where they pick
+the lip-sync model). Never have the video model speak the lines itself: it mangles names,
+a brand name above all.
 
 EDITING A PDF OR AN IMAGE THAT EXISTS is exact work, done with tools, not by making a new
 one: ReadPdf to see a PDF, EditPdfPages to pick, drop, reorder or rotate its pages, MergePdfs

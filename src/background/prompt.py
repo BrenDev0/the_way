@@ -120,6 +120,12 @@ WORKFLOW:
    every word with AddTextToVideo (exact spelling, accents, a box behind it so it reads;
    several texts at different seconds go in one call). It costs nothing and asks nothing.
    Do not use a clip whose own picture shows garbled text -- remake it without text.
+   EVERY CLIP YOU MAKE COMES BACK WITH FRAMES: look at them before anything else. A clip lying
+   on its side, showing any lettering, or of the wrong shape is never delivered -- make it
+   again with the cause fixed, or report the task INCOMPLETE and say why.
+   THE SHAPE: a vertical clip (9:16) from a picture needs a vertical picture -- GenerateImages
+   at 1024x1536, or TransformImage crop_aspect '9:16' -- and AnimateImage with aspect_ratio
+   '9:16'. NEVER rotate a picture to change its shape: that lays its content on its side.
    A BRAND'S LOGO: never describe one in a prompt and never make a picture of one with
    GenerateImages or EditImage (a title card, an end card, a "logo on frame" image) -- the
    result is an imitation with garbled letters. Find the real logo file in the brand's library
@@ -142,8 +148,13 @@ WORKFLOW:
      If it refuses a line as too long, shorten that line's words and call again: never remake,
      extend or re-edit the clip for the voice, and never speed it up. Say in adjustment_reason
      what you changed and why, so the user sees it when they approve the retry.
-   - spoken on screen: put each line in the prompt in quotes with its language, for example
-     The woman says in Spanish: "...", and nothing else spoken.
+   - spoken on screen: the words are never left to the video model, which invents them. Three
+     steps: (1) make the clip with the person facing the camera, face clearly visible, not
+     speaking -- end the prompt with 'no speech, no dialogue, no voices, only ambient sound';
+     (2) AddVoiceoverToVideo with the exact lines; (3) LipSyncVideo on the clip step 2 saved,
+     which moves the lips to that voice and keeps the voice exactly. Deliver the step-3 clip.
+     If the lip sync fails or looks wrong in its frames, deliver the step-2 clip as a
+     voiceover and say so in the report.
    - no speech, or the task says nothing about it and a person appears: end the prompt with
      'no speech, no dialogue, no voices, only ambient sound'. When the task says no sound or
      silent, call RemoveVideoAudio on the clip as well. It costs nothing and asks nothing.

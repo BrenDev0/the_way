@@ -7,6 +7,8 @@ key, as jobs on fal's queue: submitted, polled until done, then downloaded.
 """
 
 import asyncio
+import base64
+import io
 import logging
 import time
 from dataclasses import dataclass
@@ -16,11 +18,12 @@ from urllib.parse import quote
 
 import httpx
 from openai import AsyncOpenAI
+from PIL import Image
 
 from src.api_keys.domain import Provider
 from src.assistants.context import ToolContext
 from src.core.exceptions import NotFoundError, ValidationError
-from src.core.tools.domain import Tool
+from src.core.tools.domain import Tool, ToolImage, ToolOutput
 from src.projects import html_images
 from src.projects.domain import ProjectFile
 
@@ -32,6 +35,7 @@ from .tool_schemas import (
     AnimateImage,
     EditVideo,
     GenerateVideo,
+    LipSyncVideo,
     RemoveVideoAudio,
 )
 
@@ -39,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 # The tools that make a video. They are only ever used inside a background task (a clip takes
 # minutes, and a chat turn should not): the conversation is not given them.
-NAMES = (GenerateVideo.__name__, AnimateImage.__name__, EditVideo.__name__)
+NAMES = (GenerateVideo.__name__, AnimateImage.__name__, EditVideo.__name__, LipSyncVideo.__name__)
 LOCAL_NAMES = (
     AddTextToVideo.__name__, AddLogoToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__,
 )
@@ -107,6 +111,56 @@ def _seconds(model: config.VideoModel, seconds: Any) -> dict[str, Any]:
     return {"duration": clamped if model.seconds_as_int else str(clamped)}
 
 
+
+def _shape_of(width: int, height: int) -> str:
+    if abs(width - height) <= max(width, height) * 0.05:
+        return "square"
+    return "vertical" if height > width else "horizontal"
+
+
+SHAPES = {"9:16": "vertical", "3:4": "vertical", "1:1": "square", "16:9": "horizontal", "21:9": "horizontal", "4:3": "horizontal"}
+
+
+def _wrong_shape(picture: bytes, aspect_ratio: str) -> str | None:
+    """The refusal for a start image whose shape is not the clip's, or None when it fits."""
+    wanted = SHAPES.get(aspect_ratio)
+    try:
+        width, height = Image.open(io.BytesIO(picture)).size
+    except (OSError, ValueError):
+        return None  # not ours to judge; fal says if it cannot read it
+    got = _shape_of(width, height)
+    if wanted is None or wanted == got:
+        return None
+    return (
+        f"Nothing was made or paid for: the image is {width}x{height} ({got}) but the clip must be "
+        f"{aspect_ratio} ({wanted}), and the image sets the clip's frame. Make the image again at that "
+        f"shape, or crop it with TransformImage crop_aspect '{aspect_ratio}', then call again. Do not "
+        "rotate it: that lays the picture on its side."
+    )
+
+
+def _checklist(info: overlay.VideoInfo, shape: str | None) -> str:
+    """What the agent must see in the frames before the clip is used: the faults a video model
+    makes that only show in the picture."""
+    got = _shape_of(info.width, info.height)
+    wanted = SHAPES.get(shape or "")
+    mismatch = (
+        f" IT IS {got.upper()} BUT {shape} ({wanted}) WAS ASKED FOR: do not use it."
+        if wanted and wanted != got else ""
+    )
+    return (
+        f"The file is {info.width}x{info.height} ({got}), {info.seconds:.1f}s.{mismatch} Frames from "
+        "its start, middle and end are attached. Look at them before you use the clip: "
+        "(1) the people and the room stand upright -- not on their side, not upside down; "
+        "(2) no letters, words, signs, logos or screens with writing anywhere in the picture "
+        "(a video model cannot spell, so any it drew are garbled); "
+        "(3) the framing is the shape the task asks for. If any of these fails, the clip must not "
+        "be delivered: make it again with the cause fixed (a start image of the right shape, "
+        "never a rotated one; 'no text, no letters, no logos' in the prompt) -- the user approves "
+        "each new clip -- or report the task INCOMPLETE and say what was wrong."
+    )
+
+
 def _label(model: str) -> str:
     return f"{config.MODELS_BY_KEY[model].label} ({model})"
 
@@ -138,6 +192,29 @@ def _preview_animate(
 
 def _describe_edit(project: str, video_path: str, output_path: str, **_: Any) -> str:
     return f"edit the video {video_path} into {project}: {_mp4(output_path)}"
+
+
+def _describe_lip_sync(project: str, video_path: str, output_path: str, **_: Any) -> str:
+    return f"match the lips in {video_path} to its voice, into {project}: {_mp4(output_path)}"
+
+
+def _preview_lip_sync(project: str, video_path: str, output_path: str, **_: Any) -> str:
+    prices = "\n".join(f"- {key}: {model.label}, {model.price}" for key, model in config.LIPSYNC_BY_KEY.items())
+    return (
+        f"From: {video_path}\nTo: {_mp4(output_path)}\n\nThe person's lips are moved to the voice already "
+        f"on the clip; the voice itself is kept exactly as it is.\n\nModels:\n{prices}"
+    )
+
+
+def _too_far(model: config.LipSyncModel, info: overlay.VideoInfo) -> str | None:
+    """Why a clip is outside what the model takes, or None. Said before anything is paid for."""
+    if info.seconds < model.min_seconds or (model.max_seconds and info.seconds > model.max_seconds):
+        top = f"-{model.max_seconds:g}" if model.max_seconds else "+"
+        return f"{model.label} takes clips of {model.min_seconds:g}{top} s and this one is {info.seconds:.1f} s"
+    sides = (info.width, info.height)
+    if (model.min_side and min(sides) < model.min_side) or (model.max_side and max(sides) > model.max_side):
+        return f"{model.label} takes sides of {model.min_side}-{model.max_side} px and this clip is {info.width}x{info.height}"
+    return None
 
 
 def _preview_edit(
@@ -332,7 +409,21 @@ def build(context: ToolContext) -> dict[str, Tool]:
         )
         return clip
 
-    async def make(project: str, output_path: str, model: str, endpoint_of: Any, inputs: Any) -> str:
+    async def look(made: bytes, said: str, shape: str | None) -> str | ToolOutput:
+        """The saved clip's report, with frames of it for the agent to check before it goes on."""
+        try:
+            sheet, info = await overlay.frame_sheet(made)
+        except Exception as exc:  # noqa: BLE001 -- the clip is saved and paid for; the frames are a check on it
+            logger.warning("No frames could be taken from a made clip: %s", exc)
+            return f"{said}. No frames could be taken to check it ({exc}); say so in the report."
+        return ToolOutput(
+            text=f"{said}. {_checklist(info, shape)}",
+            images=(ToolImage(base64.b64encode(sheet).decode("ascii"), "image/jpeg"),),
+        )
+
+    async def make(
+        project: str, output_path: str, model: str, endpoint_of: Any, inputs: Any, shape: str | None = None
+    ) -> str | ToolOutput:
         """Everything the three tools share: the project is found before anything is paid
         for, the sources go up, the job runs, and the clip is saved."""
         target = await files.project(project)
@@ -347,7 +438,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
         if isinstance(made, str):
             return made
         saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
-        return f"Made with {_label(model)}: saved {target.name}/{path} ({saved.size_bytes:,} bytes)"
+        return await look(made, f"Made with {_label(model)}: saved {target.name}/{path} ({saved.size_bytes:,} bytes)", shape)
 
     async def generate_video(
         project: str,
@@ -356,7 +447,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
         seconds: int | None = None,
         aspect_ratio: str = "16:9",
         model: str = config.DEFAULT_MODEL,
-    ) -> str:
+    ) -> str | ToolOutput:
         if credential is None:
             return NO_KEY
         model = _option(model, config.TEXT_MODELS, config.DEFAULT_MODEL)
@@ -366,7 +457,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
             ratio = {"aspect_ratio": aspect_ratio} if aspect_ratio in chosen.aspect_ratios else {}
             return {"prompt": prompt, **_seconds(chosen, seconds), **ratio}
 
-        return await make(project, output_path, model, lambda m: m.text, inputs)
+        return await make(project, output_path, model, lambda m: m.text, inputs, aspect_ratio)
 
     async def animate_image(
         project: str,
@@ -376,11 +467,19 @@ def build(context: ToolContext) -> dict[str, Tool]:
         end_image_path: str | None = None,
         seconds: int | None = None,
         model: str = config.DEFAULT_MODEL,
-    ) -> str:
+        aspect_ratio: str | None = None,
+    ) -> str | ToolOutput:
         if credential is None:
             return NO_KEY
         model = _option(model, config.IMAGE_MODELS, config.DEFAULT_MODEL)
         chosen = config.MODELS_BY_KEY[model]
+        if aspect_ratio:
+            # the image sets the clip's frame: a wrong one is refused here, before fal is paid
+            source, inner = await files.source(await files.project(project), image_path)
+            _found, picture = await files.read_bytes(source, inner, limit=config.MAX_IMAGE_BYTES)
+            wrong = _wrong_shape(picture, aspect_ratio)
+            if wrong:
+                return wrong
 
         async def inputs(http: httpx.AsyncClient, target: Any) -> dict:
             body = {
@@ -392,7 +491,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
                 body["end_image_url"] = await load(http, target, end_image_path, config.MAX_IMAGE_BYTES)
             return body
 
-        return await make(project, output_path, model, lambda m: m.image, inputs)
+        return await make(project, output_path, model, lambda m: m.image, inputs, aspect_ratio)
 
     async def edit_video(
         project: str,
@@ -401,7 +500,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
         output_path: str,
         reference_image_paths: list[str] | None = None,
         model: str = config.DEFAULT_MODEL,
-    ) -> str:
+    ) -> str | ToolOutput:
         if credential is None:
             return NO_KEY
         model = _option(model, config.EDIT_MODELS, config.DEFAULT_MODEL)
@@ -418,6 +517,51 @@ def build(context: ToolContext) -> dict[str, Tool]:
             return body
 
         return await make(project, output_path, model, lambda m: m.edit, inputs)
+
+    async def lip_sync_video(
+        project: str, video_path: str, output_path: str, model: str = config.DEFAULT_LIPSYNC
+    ) -> str | ToolOutput:
+        if credential is None:
+            return NO_KEY
+        model = _option(model, config.LIPSYNC_MODELS, config.DEFAULT_LIPSYNC)
+        chosen = config.LIPSYNC_BY_KEY[model]
+        target = await files.project(project)
+        path = _mp4(output_path)
+        source, inner = await files.source(target, video_path)
+        found, clip = await files.read_bytes(source, inner, limit=config.MAX_VIDEO_BYTES)
+        # checked here, before fal is paid: the clip must carry the voice, and fit the model
+        try:
+            track, info = await sound.voice_track(clip)
+        except (overlay.OverlayError, ValueError) as exc:
+            return f"Nothing was made or paid for: {exc}"
+        too_far = _too_far(chosen, info)
+        if too_far:
+            fits = [key for key, other in config.LIPSYNC_BY_KEY.items() if _too_far(other, info) is None]
+            return f"Nothing was made or paid for: {too_far}. Call again with model {' or '.join(fits)}."
+        try:
+            async with httpx.AsyncClient(timeout=config.REQUEST_TIMEOUT_SECONDS) as http:
+                body = {
+                    "video_url": await upload(http, found.name, clip, found.content_type),
+                    "audio_url": await upload(http, "voice.wav", track, "audio/wav"),
+                }
+                made = await run(http, chosen.endpoint, body)
+        except FalError as exc:
+            logger.warning("Lip sync failed: model=%s output=%s: %s", model, path, exc)
+            return f"The lip sync failed: {exc}"
+        if isinstance(made, str):
+            return made
+        try:
+            made = await sound.restore_track(made, clip)
+        except (overlay.OverlayError, ValueError) as exc:
+            # the model's own copy of the voice stays; it is the same words
+            logger.warning("The voice could not be put back after lip sync: %s", exc)
+        saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+        said = (
+            f"Lips matched with {chosen.label} ({model}): saved {target.name}/{path} ({saved.size_bytes:,} bytes), "
+            "with the clip's voice kept exactly. In the frames, also check that the mouth is open on "
+            "some and closed on others and that the face is not smeared or doubled"
+        )
+        return await look(made, said, None)
 
     return {
         GenerateVideo.__name__: Tool(
@@ -446,6 +590,15 @@ def build(context: ToolContext) -> dict[str, Tool]:
             choices={"model": config.EDIT_MODELS},
             describe=_describe_edit,
             preview=_preview_edit,
+        ),
+        LipSyncVideo.__name__: Tool(
+            schema=LipSyncVideo,
+            handler=lip_sync_video,
+            requires_approval=True,
+            always_ask=True,
+            choices={"model": config.LIPSYNC_MODELS},
+            describe=_describe_lip_sync,
+            preview=_preview_lip_sync,
         ),
     }
 
