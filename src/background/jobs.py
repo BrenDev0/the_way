@@ -1,6 +1,9 @@
-from dataclasses import replace
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +26,7 @@ from src.core.cryptography.ports import EncryptionService
 from src.core.database.sqlalchemy.core import async_session_factory
 from src.core.events.ports import EventStream
 from src.core.llm import domain as llm_domain
-from src.core.llm.domain import ToolCall
+from src.core.llm.domain import LLMUnavailable, ToolCall, UnavailableReason
 from src.core.tasks.broker import broker
 from src.core.tools.domain import ToolResult
 from src.core.tools.executor import Executor
@@ -37,9 +40,12 @@ from src.worker import dependencies as worker_dependencies
 from . import config, paused
 from . import use_cases as background_use_cases
 from .brand import brand_context
+from .confined import TaskFiles
 from .domain import BackgroundTask, TaskStatus
 from .prompt import SYSTEM_PROMPT
 from .sqlalchemy import adapter
+
+logger = logging.getLogger(__name__)
 
 # A recorded argument past this is cut: the calls are kept to see what the worker read and
 # did, not to keep a second copy of what it wrote.
@@ -143,10 +149,15 @@ async def run_task(
                 return cache is not None and await stop_signal.requested(cache, stop_signal.task_key(task.id))
 
             # the tools hear a Stop too, so a long call (a video) ends at once instead of at its end
-            outcome = await _work(replace(context, should_stop=should_stop), files, task, resumed, recorder, should_stop)
+            confined = cast(ProjectFiles, TaskFiles(files, background_use_cases.task_path(task)))
+            outcome = await _work(
+                replace(context, files=confined, should_stop=should_stop), files, task, resumed, recorder, should_stop
+            )
             await adapter.record_calls(session, task.id, recorder.calls)
             if isinstance(outcome, Stopped):
                 return await _halt(session, task, outcome, files, cache, events)
+            if isinstance(outcome, Parked):
+                return await _park(session, task, outcome, files, cache, events, event_stream)
             if isinstance(outcome, Suspended):
                 return await _suspend(session, task, outcome, cache, events)
             if cache and resumed:
@@ -227,6 +238,30 @@ async def _context(
     )
 
 
+WAITABLE = frozenset(
+    {UnavailableReason.RATE_LIMIT, UnavailableReason.TIMEOUT, UnavailableReason.PROVIDER_ERROR}
+)
+
+
+@dataclass(frozen=True)
+class Parked:
+    """The model stayed unreachable, or for a reason waiting does not fix. `state` is where the
+    run stopped, so it can be resumed from there."""
+
+    state: LoopState
+    error: LLMUnavailable
+
+
+async def _wait(seconds: float, should_stop: StopCheck | None) -> bool:
+    """Waits, looking for a Stop; True when the user stopped the task meanwhile."""
+    deadline = time.monotonic() + seconds
+    while (left := deadline - time.monotonic()) > 0:
+        if should_stop is not None and await should_stop():
+            return True
+        await asyncio.sleep(min(2.0, left))
+    return False
+
+
 async def _work(
     context: ToolContext,
     files: ProjectFiles,
@@ -234,7 +269,7 @@ async def _work(
     resumed: paused.PausedRun | None = None,
     recorder: CallRecorder | None = None,
     should_stop: StopCheck | None = None,
-) -> str | Suspended | Stopped:
+) -> str | Suspended | Stopped | Parked:
     tools = {name: tool for name, tool in server_tools(context).items() if name in config.TOOLS}
     llm = await context.llm_factory(config.MODELS, config.TEMPERATURE)
     # Nobody is watching, so the worker approves its own calls -- except the ones that
@@ -276,16 +311,33 @@ async def _work(
             ),
         ]
     ))
-    outcome = await continue_assistant(
-        llm,
-        # the worker's own calls only: a page builder inside one of them reports on
-        # context.events, and its calls are not the worker's
-        Executor(tools, gate, recorder or context.events),
-        state,
-        decisions=resumed.decisions if resumed else None,
-        max_iterations=config.MAX_ITERATIONS,
-        should_stop=should_stop,
-    )
+    # the worker's own calls only: a page builder inside one of them reports on
+    # context.events, and its calls are not the worker's
+    executor = Executor(tools, gate, recorder or context.events)
+    decisions = resumed.decisions if resumed else None
+    waits = 0
+    while True:
+        try:
+            outcome = await continue_assistant(
+                llm, executor, state, decisions=decisions,
+                max_iterations=config.MAX_ITERATIONS, should_stop=should_stop,
+            )
+            break
+        except LLMUnavailable as exc:
+            if exc.state is None:
+                raise
+            # the state is just before the model call that failed: waiting and going on loses nothing
+            state, decisions = exc.state, None
+            waits += 1
+            if exc.reason not in WAITABLE or waits > config.LLM_WAIT_ATTEMPTS:
+                return Parked(state, exc)
+            seconds = min(exc.retry_after or config.LLM_WAIT_SECONDS * 2 ** (waits - 1), config.LLM_WAIT_MAX_SECONDS)
+            logger.warning(
+                "Task %s: the model is unavailable (%s: %s); waiting %.0fs, attempt %d of %d",
+                task.id, exc.reason, exc.detail[:200], seconds, waits, config.LLM_WAIT_ATTEMPTS,
+            )
+            if await _wait(seconds, should_stop):
+                return Stopped(state)
     if isinstance(outcome, Suspended | Stopped):
         return outcome
     run: AssistantRun = outcome
@@ -347,6 +399,38 @@ async def _halt(
     )
     await adapter.finish(session, task.id, TaskStatus.STOPPED, result)
     await session.commit()
+    if events:
+        await events.task_finished(task.id, task.description, str(TaskStatus.STOPPED))
+    return str(TaskStatus.STOPPED)
+
+
+async def _park(
+    session: AsyncSession,
+    task: BackgroundTask,
+    outcome: Parked,
+    files: ProjectFiles,
+    cache: CacheStore | None,
+    events: ConversationEvents | None,
+    event_stream: EventStream | None,
+) -> str:
+    """The model stayed unreachable: the run is kept where it stopped and the task is marked
+    stopped, so it resumes from there instead of starting over. Unlike a Stop the user pressed,
+    the conversation is told -- nobody asked for this."""
+    if cache is not None:
+        await paused.save(cache, task.id, paused.PausedRun(outcome.state))
+
+    logger.warning(
+        "Task %s parked: the model is unavailable (%s: %s)", task.id, outcome.error.reason, outcome.error.detail[:300]
+    )
+    result = background_use_cases.paused_result(
+        await background_use_cases.produced(files, task),
+        str(outcome.error.reason),
+        outcome.error.detail[:300],
+        resumable=cache is not None,
+    )
+    await adapter.finish(session, task.id, TaskStatus.STOPPED, result)
+    await session.commit()
+    await _report(task, event_stream)
     if events:
         await events.task_finished(task.id, task.description, str(TaskStatus.STOPPED))
     return str(TaskStatus.STOPPED)

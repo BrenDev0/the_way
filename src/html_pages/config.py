@@ -54,3 +54,7 @@ DESKTOP_KEEP_HEIGHT = 1800
 PHONE_KEEP_HEIGHT = 1624
 # the long side models read at without scaling an image down themselves
 SCREENSHOT_MAX_SIDE = 1568
+
+# Changing a page that exists: the reviser reads it and edits it in place, nothing more.
+REVISER_TOOLS = frozenset({"ReadProjectFile", "EditProjectFile", "CheckPage"})
+REVISER_MAX_ITERATIONS = 25

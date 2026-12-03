@@ -37,10 +37,19 @@ class FindProjectFiles(BaseModel):
 
 class ReadProjectFile(BaseModel):
     """Read the text of one file in a project. Plain text, markdown, code, CSV, JSON,
-    PDF and Word files can be read; images and other binaries cannot."""
+    PDF and Word files can be read; images and other binaries cannot.
+
+    A long file comes back in pages: the reply says how many characters it holds and which
+    `start` gives the next page. Read every page before rewriting or summarising a file -- a
+    reply that stops short is not the whole file."""
 
     project: str = Field(description=PROJECT)
     path: str = Field(description=PATH)
+    start: int = Field(
+        default=0,
+        ge=0,
+        description="Character to start from, for the next page of a long file. 0 is the beginning.",
+    )
 
 
 class WriteProjectFile(BaseModel):

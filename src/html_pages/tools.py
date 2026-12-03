@@ -9,6 +9,8 @@ implicitly, and implicit choices collapse to the median of its training data, wh
 what "plain" is.
 """
 
+import difflib
+
 from src.assistants.context import ToolContext
 from src.core.agents.runner import run_assistant
 from src.core.exceptions import ApplicationError
@@ -28,7 +30,7 @@ from . import config, lexical
 from . import skill as page_skill
 from .check import PageRun, check_page
 from .design import archetype_guidance
-from .prompt import BUILDER_PROMPT, DESIGNER_PROMPT
+from .prompt import BUILDER_PROMPT, DESIGNER_PROMPT, REVISER_PROMPT
 from .tool_schemas import BuildHtmlPage, CheckPage
 
 FAILURE_MARKER = "HTML BUILD FAILED"
@@ -60,6 +62,21 @@ NO_SKILL = (
 
 class BrandPackMissing(Exception):
     pass
+
+
+def _difference(before: bytes, after: bytes) -> str:
+    """How much of a revised page moved, measured, so a revision that rebuilt the page shows up
+    as one: the editor's own report is not evidence of what it left alone."""
+    old = before.decode("utf-8", errors="replace").splitlines()
+    new = after.decode("utf-8", errors="replace").splitlines()
+    if old == new:
+        return "The page is IDENTICAL to the original: no change was made."
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    kept = sum(block.size for block in matcher.get_matching_blocks())
+    return (
+        f"Of the original {len(old)} lines, {kept} are untouched ({kept * 100 // max(len(old), 1)}%); "
+        f"the revised page has {len(new)} lines."
+    )
 
 
 def build(context: ToolContext, renderer: Renderer | None = None) -> dict[str, Tool]:
@@ -146,7 +163,10 @@ def build(context: ToolContext, renderer: Renderer | None = None) -> dict[str, T
         style_direction: str | None = None,
         brand: str | None = None,
         skill: str | None = None,
+        revise_path: str | None = None,
     ) -> str:
+        if revise_path and revise_path.strip():
+            return await revise_page(project, output_path, revise_path.strip(), brief)
         request = (
             f"Page type: {page_type}\nProject: {project}\nOutput file: {output_path}\n\n"
             f"Brief:\n{brief}"
@@ -174,6 +194,48 @@ def build(context: ToolContext, renderer: Renderer | None = None) -> dict[str, T
             return await build_page(project, output_path, request, page_type)
         finally:
             page_checks.finish(running)
+
+    async def revise_page(project: str, output_path: str, revise_path: str, changes: str) -> str:
+        """Edits an existing page in place. No design pass: the page already has its design, and
+        a model asked to redesign it changes everything the user did not mention."""
+        try:
+            target = await files.project(project)
+            _entry, before = await files.read_bytes(target, revise_path)
+        except ApplicationError as exc:
+            return f"No page was changed: cannot read {project}/{revise_path} ({exc.message})."
+
+        same = output_path.strip("/") == revise_path.strip("/")
+        if not same:
+            try:
+                await files.copy(target, revise_path, target, output_path, replace=True)
+            except ApplicationError as exc:
+                return f"No page was changed: cannot copy it to {project}/{output_path} ({exc.message})."
+
+        reviser = await context.llm_factory(config.MODELS, config.BUILDER_TEMPERATURE)
+        request = (
+            f"Project: {project}\nPage to change: {output_path}\n\nChanges to make, and nothing else:\n{changes}"
+        )
+        try:
+            result = await run_assistant(
+                reviser,
+                executor_for(config.REVISER_TOOLS),
+                [llm_domain.system(REVISER_PROMPT), llm_domain.user(request)],
+                config.REVISER_MAX_ITERATIONS,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return (
+                f"{FAILURE_MARKER} -- {type(exc).__name__}: {exc}. {await written(project, output_path)} "
+                "The page may be partly changed; tell the user plainly."
+            )
+
+        try:
+            _entry, after = await files.read_bytes(target, output_path)
+        except ApplicationError:
+            return f"{FAILURE_MARKER} -- {project}/{output_path} cannot be read after the edit."
+        evidence = f"{await written(project, output_path)} {_difference(before, after)}"
+        if not result.finished:
+            return f"{FAILURE_MARKER} -- the editor ran out of steps. {evidence} It reported: {result.text}"
+        return f"{evidence}\n{result.text}"
 
     async def build_page(project: str, output_path: str, request: str, page_type: str) -> str:
         archetype = archetype_guidance(page_type)

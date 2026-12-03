@@ -28,6 +28,8 @@ class LLMUnavailable(Exception):
         self.detail = detail
         # seconds the provider asked to wait, when it said
         self.retry_after = retry_after
+        # where the run stood at the failed call, set by the loop that caught it
+        self.state: Any = None
 
 
 @dataclass(frozen=True)

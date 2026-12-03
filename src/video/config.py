@@ -149,3 +149,11 @@ VOICEOVER_MAX_GAP_SECONDS = 1.0
 VOICEOVER_MAX_TAIL_SECONDS = 1.5
 # A voice may run this far past the last second before it counts as not fitting the clip.
 VOICEOVER_SLACK_SECONDS = 0.3
+# The pause kept between two lines when one has to wait for the line before it to finish.
+VOICEOVER_LINE_GAP_SECONDS = 0.35
+
+# ComposeVideo: how long a picture stays on screen when the scene does not say, and how many
+# scenes (and bytes of them) one video may join.
+COMPOSE_PICTURE_SECONDS = 3.0
+COMPOSE_MAX_SCENES = 12
+COMPOSE_MAX_TOTAL_BYTES = 300 * 1024 * 1024

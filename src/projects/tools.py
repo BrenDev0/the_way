@@ -4,7 +4,7 @@ from pathlib import Path
 
 from src.assistants.context import ToolContext
 from src.core.exceptions import NotFoundError
-from src.core.tools.domain import Tool, truncate
+from src.core.tools.domain import Tool
 from src.documents import extraction
 
 from . import config
@@ -57,6 +57,41 @@ def decode_text(data: bytes, name: str) -> str:
         )
 
     return re.sub(r"\r+\n", "\n", text).replace("\r", "\n")
+
+
+class Editable:
+    """A text file as it is stored, so an edit puts back exactly what it did not change: the
+    text with \\n line breaks, and the encoding and line ending the file was saved with."""
+
+    def __init__(self, data: bytes, name: str) -> None:
+        suffix = extraction.suffix_of(name)
+        if suffix in EXTRACTED_SUFFIXES | extraction.EXCEL_SUFFIXES:
+            raise ValueError(
+                f"'{name}' is a {suffix} file: it can be read as text, but saving an edit would "
+                "replace the document with plain text and break it. Leave it as it is and make the "
+                "changed version as a new file."
+            )
+        self.text = decode_text(data, name)
+        self.encoding = _encoding_of(data)
+        crlf = data.count(b"\r\n")
+        self.newline = "\r\n" if crlf and crlf * 2 > data.count(b"\n") else "\n"
+
+    def encode(self, text: str) -> bytes:
+        return text.replace("\n", self.newline).encode(self.encoding)
+
+
+def _encoding_of(data: bytes) -> str:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    if data.startswith(b"\xef\xbb\xbf"):
+        return "utf-8-sig"
+    for encoding in ("utf-8", "cp1252"):
+        try:
+            data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        return encoding
+    return "latin-1"
 
 
 def _attempts(data: bytes):
@@ -121,10 +156,21 @@ def build(context: ToolContext) -> dict[str, Tool]:
             lines.append(f"... and {len(hits) - config.MAX_SEARCH_RESULTS} more; narrow the query")
         return "\n".join(lines)
 
-    async def read_project_file(project: str, path: str) -> str:
+    async def read_project_file(project: str, path: str, start: int = 0) -> str:
         target = await files.project(project)
         project_file, data = await files.read_bytes(target, path)
-        return truncate(decode_text(data, project_file.name), config.MAX_TOOL_READ_CHARS)
+        text = decode_text(data, project_file.name)
+        if len(text) <= config.MAX_TOOL_READ_CHARS and start == 0:
+            return text
+        page = text[start : start + config.MAX_TOOL_READ_CHARS]
+        end = start + len(page)
+        if end >= len(text):
+            return f"{page}\n[end of file: characters {start:,}-{len(text):,} of {len(text):,}]"
+        return (
+            f"{page}\n[PART OF THE FILE: characters {start:,}-{end:,} of {len(text):,}. This is NOT the "
+            f"whole file -- call ReadProjectFile again with start={end} for the next page, and do not "
+            "rewrite or summarise the file from this page alone.]"
+        )
 
     async def write_project_file(
         project: str, path: str, content: str, overwrite: bool = False
@@ -138,8 +184,11 @@ def build(context: ToolContext) -> dict[str, Tool]:
     ) -> str:
         target = await files.project(project)
         project_file, data = await files.read_bytes(target, path)
-        content = decode_text(data, project_file.name)
+        original = Editable(data, project_file.name)
+        content = original.text
 
+        if not old_string:
+            raise ValueError("old_string is empty: give the exact text to replace")
         count = content.count(old_string)
         if count == 0:
             raise ValueError(f"old_string not found in {path}")
@@ -150,7 +199,12 @@ def build(context: ToolContext) -> dict[str, Tool]:
             )
 
         updated = content.replace(old_string, new_string, -1 if replace_all else 1)
-        await files.write(target, path, updated.encode("utf-8"), overwrite=True)
+        try:
+            stored = original.encode(updated)
+        except UnicodeEncodeError:  # new text the file's old encoding cannot hold
+            original.encoding = "utf-8"
+            stored = original.encode(updated)
+        await files.write(target, path, stored, overwrite=True)
         return f"Updated {target.name}/{path.strip('/')}"
 
     async def create_project_folder(project: str, path: str) -> str:

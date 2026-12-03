@@ -79,7 +79,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
 
     def client() -> AsyncOpenAI:
         assert credential is not None
-        return AsyncOpenAI(api_key=credential.secret, timeout=config.REQUEST_TIMEOUT_SECONDS)
+        return AsyncOpenAI(api_key=credential.secret, timeout=config.REQUEST_TIMEOUT_SECONDS, max_retries=5)
 
     async def save(project_name: str, path: str, data: str, image_format: str) -> str:
         target = await files.project(project_name)

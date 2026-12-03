@@ -6,6 +6,10 @@ from .spec import ModelSpec
 
 PROVIDER = "openai"
 
+# A 429 or a dropped connection is retried this many times, with the SDK's backoff and the
+# retry-after OpenAI sends, before the run itself has to wait it out (the library default is 2).
+MAX_RETRIES = 5
+
 MODELS = (
     ModelSpec("gpt-5.4", PROVIDER),
     ModelSpec("gpt-5.4-mini", PROVIDER),
@@ -32,7 +36,9 @@ def build(spec: ModelSpec, temperature: float, api_key: str) -> BaseChatModel:
     from langchain_openai import ChatOpenAI
 
     # without stream_usage a streamed reply carries no token counts at all
-    kwargs: dict[str, Any] = {"model": spec.name, "api_key": api_key, "stream_usage": True}
+    kwargs: dict[str, Any] = {
+        "model": spec.name, "api_key": api_key, "stream_usage": True, "max_retries": MAX_RETRIES,
+    }
     if spec.accepts_temperature:
         kwargs["temperature"] = temperature
 

@@ -38,6 +38,19 @@ class StartBackgroundTask(BaseModel):
             "cannot ask."
         ),
     )
+    revises: list[str] | None = Field(
+        default=None,
+        description=(
+            "Files the user wants CHANGED, each as project:<project>/<path>, for example "
+            "'project:Borradores/informe/informe.html'. Use it whenever the request is a change "
+            "to something that already exists (remove this part, add that, make it shorter). "
+            "The runtime copies each file, exactly as it is, into the worker's folder before it "
+            "starts, and the worker edits it in place instead of writing it again -- so nothing "
+            "else in it changes. When deliver_to_project is not given, the result goes back to "
+            "the first file's own folder and replaces it. In the instructions say only WHAT to "
+            "change; everything not mentioned stays as it is."
+        ),
+    )
     deliver_to_project: str | None = Field(
         default=None,
         description=(

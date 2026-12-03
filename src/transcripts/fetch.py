@@ -146,7 +146,7 @@ def _download(url: str, folder: str) -> tuple[Path, str]:
 async def transcribe(data: bytes, filename: str, api_key: str, language: str | None) -> str:
     if len(data) > config.MAX_AUDIO_BYTES:
         raise Unavailable(f"the audio is over the {config.MAX_AUDIO_BYTES // (1024 * 1024)} MB limit")
-    client = AsyncOpenAI(api_key=api_key, timeout=config.REQUEST_TIMEOUT_SECONDS)
+    client = AsyncOpenAI(api_key=api_key, timeout=config.REQUEST_TIMEOUT_SECONDS, max_retries=5)
     last: Exception | None = None
     for model in (config.TRANSCRIBE_MODEL, config.FALLBACK_MODEL):
         buffer = io.BytesIO(data)

@@ -13,25 +13,30 @@ from . import config, overlay
 
 
 class SoundError(ValueError):
-    pass
+    def __init__(self, message: str, user: str | None = None) -> None:
+        super().__init__(message)
+        # the same thing in the user's own words, for the approval of a retry
+        self.user = user
 
 
-# A line that does not fit is fixed by saying less. Moving the clip around it, remaking it or
-# rushing the voice changes what the user approved without them seeing why.
+# When the whole script is longer than the clip, the fix is to say less. Moving the clip around it,
+# remaking it or rushing the voice changes what the user approved without them seeing why.
 FIX_BY_SHORTENING = (
-    " Keep the clip, the start seconds, the voice and the speed as approved: do not remake, "
-    "extend or re-edit the clip and do not speed the voice up. The retry is shown to the user "
-    "for approval, so put in adjustment_reason which words you cut and why."
+    " Keep the clip, the voice and the speed as approved: do not remake, extend or re-edit the clip "
+    "and do not speed the voice up. The retry is shown to the user for approval, so put in "
+    "adjustment_reason which words you cut and why."
 )
 
 
-def _shorter(number: int, text: str, length: float, room: float) -> str:
-    """How many words of a line fit in the seconds it has, at the pace it was actually said."""
-    words = len(text.split())
-    if not words or length <= 0:
-        return f"Shorten line {number} so it takes under {room:.1f}s to say."
-    fits = max(1, int(words * max(room, 0) / length))
-    return f"Shorten line {number} from {words} words to about {fits} (it has {room:.1f}s)."
+def _too_long(words: int, needed: float, room: float, seconds: float, first: float) -> str:
+    """One message for the whole script: how much of it fits in the clip, so a single retry fixes it
+    instead of one line at a time."""
+    cut = max(1, words - int(words * room / needed)) if needed > 0 else 1
+    return (
+        f"the lines take {needed:.1f}s to say, one after another, but only {room:.1f}s are left in the "
+        f"{seconds:.1f}s clip after the first line starts at {first:g}s. Cut about {cut} of the {words} "
+        f"words in total, spread over the lines, keeping what each one means."
+    )
 
 
 @dataclass(frozen=True)
@@ -45,6 +50,9 @@ class Spoken:
 class Voiced:
     seconds: float
     ends: list[float]
+    # where each line really starts: the second asked for, or later when the line before was still
+    # being said
+    starts: list[float]
 
 
 async def _seconds_of(path: Path) -> float:
@@ -113,42 +121,43 @@ async def lay_voice(
         source.write_bytes(data)
         info = await overlay.probe(source)
 
+        # The lines are said one after another, in order of their start: a line asked to start
+        # while the one before is still talking waits for it. Where a line begins is the second
+        # asked for or later, never earlier -- so no retry is needed for lines that merely collide.
+        ordered = sorted(lines, key=lambda line: line.start)
         speeches: list[Path] = []
+        starts: list[float] = []
         ends: list[float] = []
         lengths: list[float] = []
-        for number, line in enumerate(lines, start=1):
-            if ends and line.start < ends[-1] - config.VOICEOVER_SLACK_SECONDS:
-                before = lines[number - 2]
-                room = line.start - before.start + config.VOICEOVER_SLACK_SECONDS
-                raise SoundError(
-                    f"line {number - 1} runs until {ends[-1]:.1f}s but line {number} starts at {line.start:g}s, "
-                    "so they would talk over each other. "
-                    + _shorter(number - 1, before.text, lengths[-1], room) + FIX_BY_SHORTENING
-                )
+        for number, line in enumerate(ordered, start=1):
+            if line.start >= info.seconds:
+                raise SoundError(f"line {number} starts at {line.start:g}s but the clip is only {info.seconds:.1f}s long")
             speech = root / f"speech{number}.mp3"
             speech.write_bytes(line.audio)
             length = await _seconds_of(speech)
-            if line.start >= info.seconds:
-                raise SoundError(f"line {number} starts at {line.start:g}s but the clip is only {info.seconds:.1f}s long")
-            end = line.start + length
-            if end > info.seconds + config.VOICEOVER_SLACK_SECONDS:
-                room = info.seconds - line.start + config.VOICEOVER_SLACK_SECONDS
-                raise SoundError(
-                    f"line {number} takes {length:.1f}s to say and would end at {end:.1f}s, past the end of "
-                    f"the {info.seconds:.1f}s clip. " + _shorter(number, line.text, length, room) + FIX_BY_SHORTENING
-                )
+            start = max(line.start, ends[-1] + config.VOICEOVER_LINE_GAP_SECONDS) if ends else line.start
             speeches.append(speech)
-            ends.append(end)
+            starts.append(start)
+            ends.append(start + length)
             lengths.append(length)
 
+        if ends[-1] > info.seconds + config.VOICEOVER_SLACK_SECONDS:
+            needed = sum(lengths) + config.VOICEOVER_LINE_GAP_SECONDS * (len(lengths) - 1)
+            room = info.seconds + config.VOICEOVER_SLACK_SECONDS - ordered[0].start
+            words = sum(len(line.text.split()) for line in ordered)
+            raise SoundError(
+                _too_long(words, needed, room, info.seconds, ordered[0].start) + FIX_BY_SHORTENING,
+                user=f"las líneas juntas duran {needed:.1f} s al hablar y al clip solo le caben {room:.1f} s",
+            )
+
         command = voice_command(
-            source, speeches, [line.start for line in lines], info.seconds,
+            source, speeches, starts, info.seconds,
             keep_original and info.audio, original_volume, target,
         )
         code, _, err = await overlay.execute(command, config.SOUND_TIMEOUT_SECONDS)
         if code != 0 or not target.exists():
             raise SoundError(f"ffmpeg could not add the voice: {err.decode(errors='replace').strip()[-300:]}")
-        return target.read_bytes(), info, Voiced(info.seconds, ends)
+        return target.read_bytes(), info, Voiced(info.seconds, ends, starts)
 
 
 async def voice_track(data: bytes) -> tuple[bytes, overlay.VideoInfo]:

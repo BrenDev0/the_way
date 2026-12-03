@@ -27,12 +27,13 @@ from src.core.tools.domain import Tool, ToolImage, ToolOutput
 from src.projects import html_images
 from src.projects.domain import ProjectFile
 
-from . import config, overlay, sound, speech
+from . import compose, config, overlay, sound, speech
 from .tool_schemas import (
     AddLogoToVideo,
     AddTextToVideo,
     AddVoiceoverToVideo,
     AnimateImage,
+    ComposeVideo,
     EditVideo,
     GenerateVideo,
     LipSyncVideo,
@@ -46,6 +47,7 @@ logger = logging.getLogger(__name__)
 NAMES = (GenerateVideo.__name__, AnimateImage.__name__, EditVideo.__name__, LipSyncVideo.__name__)
 LOCAL_NAMES = (
     AddTextToVideo.__name__, AddLogoToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__,
+    ComposeVideo.__name__,
 )
 
 NO_KEY = (
@@ -85,6 +87,16 @@ def _option(value: Any, allowed: tuple[str, ...], fallback: str) -> str:
 def _mp4(path: str) -> str:
     path = str(path).strip().strip("/")
     return path if path.lower().endswith(".mp4") else f"{PurePosixPath(path).with_suffix('')}.mp4"
+
+
+def _moved(asked: list[float], voiced: sound.Voiced) -> str:
+    """Lines that started later than asked because the one before was still being said."""
+    moved = [
+        f"line {number} starts at {real:.1f}s instead of {wanted:g}s"
+        for number, (wanted, real) in enumerate(zip(sorted(asked), voiced.starts, strict=False), start=1)
+        if real - wanted > 0.05
+    ]
+    return ". Placed one after another: " + "; ".join(moved) if moved else ""
 
 
 def _pauses(starts: list[float], voiced: sound.Voiced) -> str:
@@ -161,48 +173,61 @@ def _checklist(info: overlay.VideoInfo, shape: str | None) -> str:
     )
 
 
+async def look(made: bytes, said: str, shape: str | None) -> str | ToolOutput:
+    """The saved clip's report, with frames of it for the agent to check before it goes on."""
+    try:
+        sheet, info = await overlay.frame_sheet(made)
+    except Exception as exc:  # noqa: BLE001 -- the clip is saved and paid for; the frames are a check on it
+        logger.warning("No frames could be taken from a made clip: %s", exc)
+        return f"{said}. No frames could be taken to check it ({exc}); say so in the report."
+    return ToolOutput(
+        text=f"{said}. {_checklist(info, shape)}",
+        images=(ToolImage(base64.b64encode(sheet).decode("ascii"), "image/jpeg"),),
+    )
+
+
 def _label(model: str) -> str:
     return f"{config.MODELS_BY_KEY[model].label} ({model})"
 
 
 def _describe_generate(project: str, output_path: str, model: str = config.DEFAULT_MODEL, **_: Any) -> str:
-    return f"generate a video into {project}: {_mp4(output_path)}"
+    return f"generar un video en {project}: {_mp4(output_path)}"
 
 
 def _preview_generate(
     project: str, prompt: str, output_path: str, seconds: int | None = None,
     aspect_ratio: str = "16:9", **_: Any,
 ) -> str:
-    length = f"{seconds}s" if seconds else "default length"
+    length = f"{seconds} s" if seconds else "duración por defecto"
     return f"{_mp4(output_path)} -- {length}, {aspect_ratio}\n\n{prompt}"
 
 
 def _describe_animate(project: str, image_path: str, output_path: str, **_: Any) -> str:
-    return f"animate {image_path} into a video in {project}: {_mp4(output_path)}"
+    return f"animar {image_path} en un video en {project}: {_mp4(output_path)}"
 
 
 def _preview_animate(
     project: str, image_path: str, prompt: str, output_path: str,
     end_image_path: str | None = None, seconds: int | None = None, **_: Any,
 ) -> str:
-    frames = f"From: {image_path}" + (f"\nEnding on: {end_image_path}" if end_image_path else "")
-    length = f"{seconds}s" if seconds else "default length"
-    return f"{frames}\nTo: {_mp4(output_path)} -- {length}\n\n{prompt}"
+    frames = f"Desde: {image_path}" + (f"\nTermina en: {end_image_path}" if end_image_path else "")
+    length = f"{seconds} s" if seconds else "duración por defecto"
+    return f"{frames}\nHasta: {_mp4(output_path)} -- {length}\n\n{prompt}"
 
 
 def _describe_edit(project: str, video_path: str, output_path: str, **_: Any) -> str:
-    return f"edit the video {video_path} into {project}: {_mp4(output_path)}"
+    return f"editar el video {video_path} en {project}: {_mp4(output_path)}"
 
 
 def _describe_lip_sync(project: str, video_path: str, output_path: str, **_: Any) -> str:
-    return f"match the lips in {video_path} to its voice, into {project}: {_mp4(output_path)}"
+    return f"sincronizar los labios de {video_path} con su voz, en {project}: {_mp4(output_path)}"
 
 
 def _preview_lip_sync(project: str, video_path: str, output_path: str, **_: Any) -> str:
     prices = "\n".join(f"- {key}: {model.label}, {model.price}" for key, model in config.LIPSYNC_BY_KEY.items())
     return (
-        f"From: {video_path}\nTo: {_mp4(output_path)}\n\nThe person's lips are moved to the voice already "
-        f"on the clip; the voice itself is kept exactly as it is.\n\nModels:\n{prices}"
+        f"Desde: {video_path}\nHasta: {_mp4(output_path)}\n\nLos labios de la persona se mueven al ritmo de la voz "
+        f"que ya tiene el clip; la voz se queda exactamente como está.\n\nModelos:\n{prices}"
     )
 
 
@@ -221,8 +246,8 @@ def _preview_edit(
     project: str, video_path: str, prompt: str, output_path: str,
     reference_image_paths: list[str] | None = None, **_: Any,
 ) -> str:
-    references = f"\nReferences: {', '.join(reference_image_paths)}" if reference_image_paths else ""
-    return f"From: {video_path}{references}\nTo: {_mp4(output_path)}\n\n{prompt}"
+    references = f"\nReferencias: {', '.join(reference_image_paths)}" if reference_image_paths else ""
+    return f"Desde: {video_path}{references}\nHasta: {_mp4(output_path)}\n\n{prompt}"
 
 
 def _lines(lines: list[Any]) -> list[dict[str, Any]]:
@@ -230,7 +255,7 @@ def _lines(lines: list[Any]) -> list[dict[str, Any]]:
 
 
 def _describe_voiceover(project: str, video_path: str, **_: Any) -> str:
-    return f"speak a voiceover over {video_path} in {project}"
+    return f"poner una locución sobre {video_path} en {project}"
 
 
 def _preview_voiceover(
@@ -239,9 +264,9 @@ def _preview_voiceover(
     adjustment_reason: str | None = None, **_: Any,
 ) -> str:
     spoken = "\n".join(f"{float(line.get('start_seconds', 0)):g}s  {line['text']}" for line in _lines(lines))
-    how = f"voice {voice}, speed {speed:g}" + (f", {delivery}" if delivery else "")
-    kept = "the clip's own sound kept underneath" if keep_original_sound else "the clip's own sound replaced"
-    return f"Over: {video_path} -- {how}, {kept}\n\n{spoken}"
+    how = f"voz {voice}, velocidad {speed:g}" + (f", {delivery}" if delivery else "")
+    kept = "con el sonido original del clip de fondo" if keep_original_sound else "reemplazando el sonido original del clip"
+    return f"Sobre: {video_path} -- {how}, {kept}\n\n{spoken}"
 
 
 
@@ -258,43 +283,44 @@ def _what_changed(before: dict[str, Any], now: dict[str, Any]) -> list[str]:
     rather than left to the agent to report."""
     changes = []
     if before.get("video_path") != now.get("video_path"):
-        changes.append(f"the clip: {before.get('video_path')} -> {now.get('video_path')}")
-    for name, default in (("voice", config.VOICEOVER_DEFAULT_VOICE), ("speed", 1.0), ("delivery", None)):
+        changes.append(f"el clip: {before.get('video_path')} -> {now.get('video_path')}")
+    names = (("voice", "la voz", config.VOICEOVER_DEFAULT_VOICE), ("speed", "la velocidad", 1.0), ("delivery", "el tono", None))
+    for name, label, default in names:
         if before.get(name, default) != now.get(name, default):
-            changes.append(f"{name}: {before.get(name, default)} -> {now.get(name, default)}")
+            changes.append(f"{label}: {before.get(name, default)} -> {now.get(name, default)}")
     old, new = _lines(before.get("lines") or []), _lines(now.get("lines") or [])
     for number in range(1, max(len(old), len(new)) + 1):
         was = old[number - 1] if number <= len(old) else None
         is_ = new[number - 1] if number <= len(new) else None
         if was is None and is_ is not None:
-            changes.append(f"line {number} added: \"{is_['text']}\"")
+            changes.append(f"línea {number} añadida: \"{is_['text']}\"")
         elif was is None:
             continue
         elif is_ is None:
-            changes.append(f"line {number} removed: \"{was['text']}\"")
+            changes.append(f"línea {number} quitada: \"{was['text']}\"")
         else:
             if was["text"] != is_["text"]:
                 changes.append(
-                    f"line {number} ({len(str(was['text']).split())} -> {len(str(is_['text']).split())} words): "
+                    f"línea {number} ({len(str(was['text']).split())} -> {len(str(is_['text']).split())} palabras): "
                     f"\"{was['text']}\" -> \"{is_['text']}\""
                 )
             if float(was.get("start_seconds", 0)) != float(is_.get("start_seconds", 0)):
                 changes.append(
-                    f"line {number} start: {float(was.get('start_seconds', 0)):g}s -> "
-                    f"{float(is_.get('start_seconds', 0)):g}s"
+                    f"inicio de la línea {number}: {float(was.get('start_seconds', 0)):g} s -> "
+                    f"{float(is_.get('start_seconds', 0)):g} s"
                 )
     return changes
 
 
 def _retry_notice(refused: _Refused, now: dict[str, Any]) -> str:
     changes = _what_changed(refused.args, now)
-    why = (now.get("adjustment_reason") or "").strip() or "(the assistant gave no reason -- check the changes below)"
-    listed = "\n".join(f"- {change}" for change in changes) or "- nothing: it is the same as before and will be refused again"
+    why = (now.get("adjustment_reason") or "").strip() or "(el asistente no dio motivo -- revisa los cambios de abajo)"
+    listed = "\n".join(f"- {change}" for change in changes) or "- ninguno: es igual que antes y se rechazará otra vez"
     return (
-        "RETRY -- CHANGED FROM WHAT YOU APPROVED\n"
-        f"The approved version was refused: {refused.reason}\n"
-        f"Why it was changed: {why}\n"
-        f"Changes:\n{listed}\n\n"
+        "REINTENTO -- DISTINTO DE LO QUE APROBASTE\n"
+        f"La versión aprobada no se pudo aplicar: {refused.reason}\n"
+        f"Por qué se cambió: {why}\n"
+        f"Cambios:\n{listed}\n\n"
     )
 
 
@@ -408,18 +434,6 @@ def build(context: ToolContext) -> dict[str, Tool]:
             endpoint, length, queued, finished - (running_since or finished), time.monotonic() - started, f"{len(clip):,}",
         )
         return clip
-
-    async def look(made: bytes, said: str, shape: str | None) -> str | ToolOutput:
-        """The saved clip's report, with frames of it for the agent to check before it goes on."""
-        try:
-            sheet, info = await overlay.frame_sheet(made)
-        except Exception as exc:  # noqa: BLE001 -- the clip is saved and paid for; the frames are a check on it
-            logger.warning("No frames could be taken from a made clip: %s", exc)
-            return f"{said}. No frames could be taken to check it ({exc}); say so in the report."
-        return ToolOutput(
-            text=f"{said}. {_checklist(info, shape)}",
-            images=(ToolImage(base64.b64encode(sheet).decode("ascii"), "image/jpeg"),),
-        )
 
     async def make(
         project: str, output_path: str, model: str, endpoint_of: Any, inputs: Any, shape: str | None = None
@@ -711,6 +725,71 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             f"{info.seconds:.1f}s, {saved.size_bytes:,} bytes"
         )
 
+    async def compose_video(
+        project: str,
+        scenes: list[Any],
+        output_path: str,
+        aspect_ratio: str = "16:9",
+        fit: str = "cover",
+        motion: str = "none",
+        transition: str = "cut",
+        transition_seconds: float = 0.5,
+        overwrite: bool = False,
+    ) -> str | ToolOutput:
+        target = await files.project(project)
+        wanted = output_path
+        if ref := html_images.project_ref(wanted):
+            wanted = ref[1]
+        path = _mp4(wanted)
+        try:
+            existing = await files.entry(target, path)
+        except NotFoundError:
+            existing = None
+        except ValidationError as exc:
+            return f"output_path '{path}' cannot be used: {exc.message}. Give a plain path inside the project."
+        if existing is not None and not overwrite and isinstance(existing, ProjectFile):
+            return (
+                f"{target.name}/{path} already exists. Pick another output_path, or pass "
+                "overwrite=true if the user wants it replaced."
+            )
+
+        pieces: list[compose.Scene] = []
+        total = 0
+        for item in (scene if isinstance(scene, dict) else scene.model_dump() for scene in scenes):
+            reference = str(item["source_path"])
+            try:
+                source, inner = await files.source(target, reference)
+                video = compose.is_video(inner)
+                _, data = await files.read_bytes(
+                    source, inner, limit=config.MAX_VIDEO_BYTES if video else config.MAX_IMAGE_BYTES
+                )
+            except (NotFoundError, ValidationError) as exc:
+                return f"Could not join the scenes: '{reference}' cannot be read ({exc.message}). Nothing was saved."
+            total += len(data)
+            if total > config.COMPOSE_MAX_TOTAL_BYTES:
+                return "Could not join the scenes: together they are too large. Use fewer or smaller ones."
+            seconds = item.get("seconds")
+            pieces.append(compose.Scene(data, PurePosixPath(inner).name, video, None if seconds is None else float(seconds)))
+
+        try:
+            made, length, shown = await compose.compose(
+                pieces, aspect_ratio, fit, motion, transition, float(transition_seconds)
+            )
+        except (overlay.OverlayError, ValueError) as exc:
+            logger.warning("Could not compose %s/%s: %s", target.name, path, exc)
+            return f"Could not join the scenes: {exc}"
+        saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+        listing = "; ".join(
+            f"{number}. {piece.name} ({'clip' if piece.is_video else 'picture'}, {seconds:.1f}s)"
+            for number, (piece, seconds) in enumerate(zip(pieces, shown, strict=True), start=1)
+        )
+        return await look(
+            made,
+            f"Saved {target.name}/{path}: {len(pieces)} scene{'' if len(pieces) == 1 else 's'}, ALL of them used, "
+            f"{length:.1f}s, {aspect_ratio}, no sound, {saved.size_bytes:,} bytes. Scenes in order: {listing}",
+            aspect_ratio,
+        )
+
     async def remove_video_audio(
         project: str, video_path: str, output_path: str | None = None, overwrite: bool = False
     ) -> str:
@@ -753,21 +832,19 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             return placed
         target, path, clip = placed
         said = _lines(lines)
-        api = AsyncOpenAI(api_key=credential.secret, timeout=config.VOICEOVER_REQUEST_TIMEOUT_SECONDS)
+        api = AsyncOpenAI(api_key=credential.secret, timeout=config.VOICEOVER_REQUEST_TIMEOUT_SECONDS, max_retries=5)
         try:
-            spoken = [
-                sound.Spoken(
-                    await speech.speak(api, str(line["text"]), voice, speed, delivery),
-                    float(line.get("start_seconds", 0)),
-                    str(line["text"]),
-                )
-                for line in said
-            ]
+            spoken = []
+            for line in said:
+                key = (str(line["text"]), voice, speed, delivery)
+                if key not in voices:  # a retry does not pay again for a line it did not change
+                    voices[key] = await speech.speak(api, str(line["text"]), voice, speed, delivery)
+                spoken.append(sound.Spoken(voices[key], float(line.get("start_seconds", 0)), str(line["text"])))
             made, info, voiced = await sound.lay_voice(clip, spoken, keep_original_sound, original_volume)
         except (speech.SpeechError, overlay.OverlayError, ValueError) as exc:
             logger.warning("Could not add the voice to %s/%s: %s", target.name, path, exc)
             # the next attempt on this project is shown to the user against this one
-            refusals[project] = _Refused(asked, str(exc))
+            refusals[project] = _Refused(asked, getattr(exc, "user", None) or str(exc))
             return f"Could not add the voice: {exc}"
         refusals.pop(project, None)
         saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
@@ -775,12 +852,15 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
         return (
             f"Saved {target.name}/{path}: {len(said)} line{'' if len(said) == 1 else 's'} spoken with the voice "
             f"{voice}{kept}, on a clip of {info.seconds:.1f}s; the last line ends at {max(voiced.ends):.1f}s "
-            f"({saved.size_bytes:,} bytes)" + _pauses([float(line.get("start_seconds", 0)) for line in said], voiced)
+            f"({saved.size_bytes:,} bytes)" + _moved([float(line.get("start_seconds", 0)) for line in said], voiced)
+            + _pauses(voiced.starts, voiced)
         )
 
     # A refused voiceover, kept for this run (a worker run builds its tools once), so the approval
     # of the retry shows the refusal and every change -- whether or not the agent explains it.
     refusals: dict[str, _Refused] = {}
+    # what each line sounded like, for the length of this run
+    voices: dict[tuple[str, str, float, str | None], bytes] = {}
 
     def preview_voiceover(**args: Any) -> str:
         refused = refusals.get(args.get("project", ""))
@@ -791,6 +871,7 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
         AddTextToVideo.__name__: Tool(schema=AddTextToVideo, handler=add_text_to_video),
         AddLogoToVideo.__name__: Tool(schema=AddLogoToVideo, handler=add_logo_to_video),
         RemoveVideoAudio.__name__: Tool(schema=RemoveVideoAudio, handler=remove_video_audio),
+        ComposeVideo.__name__: Tool(schema=ComposeVideo, handler=compose_video),
     }
     if credential is not None:
         tools[AddVoiceoverToVideo.__name__] = Tool(

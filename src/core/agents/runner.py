@@ -87,6 +87,8 @@ async def continue_assistant(
     # A sub-assistant has no turn of its own to pause: the tool it runs in fails with the
     # reason, and the turn around it pauses at its own next model call.
     if result.status is LoopStatus.PAUSED and result.unavailable is not None:
+        # the state rides on the error, so a caller that can wait carries on from this very step
+        result.unavailable.state = result.state
         raise result.unavailable
 
     if result.status is LoopStatus.COMPLETED:

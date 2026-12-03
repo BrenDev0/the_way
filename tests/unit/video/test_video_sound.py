@@ -169,22 +169,23 @@ async def test_a_clip_with_no_sound_has_nothing_to_keep(ffmpeg, said):
     assert "[0:a]" not in graph and "amix=inputs=1" in graph
 
 
-async def test_a_line_that_would_run_past_the_clip_is_refused_and_nothing_is_saved(ffmpeg, said):
-    ffmpeg.speech_seconds = [4.0]
+async def test_a_script_longer_than_the_clip_is_refused_once_with_the_words_to_cut(ffmpeg, said):
+    ffmpeg.speech_seconds = [4.0, 4.0]
     files = FakeFiles()
 
     result = await tools(files)["AddVoiceoverToVideo"].handler(
-        project="Campana", video_path="clip.mp4", lines=[line(start_seconds=7)]
+        project="Campana", video_path="clip.mp4",
+        lines=[line("uno dos tres cuatro cinco seis", start_seconds=2), line("siete ocho nueve diez once doce", start_seconds=7)],
     )
 
-    assert "Could not add the voice" in result and "line 1" in result and "past the end" in result
-    assert "Shorten line 1" in result and "do not remake" in result and "adjustment_reason" in result
-    assert "raise the speed" not in result
+    assert "Could not add the voice" in result
+    assert "to say, one after another" in result and "Cut about" in result and "of the 12 words in total" in result
+    assert "do not remake" in result and "adjustment_reason" in result and "start seconds" not in result
     assert files.written == {}
     assert not any(call[0] == "ffmpeg" for call in ffmpeg.calls)
 
 
-async def test_a_line_that_would_talk_over_the_next_is_refused(ffmpeg, said):
+async def test_a_line_that_would_talk_over_the_previous_one_waits_for_it(ffmpeg, said):
     ffmpeg.speech_seconds = [4.0, 2.0]
     files = FakeFiles()
 
@@ -192,9 +193,32 @@ async def test_a_line_that_would_talk_over_the_next_is_refused(ffmpeg, said):
         project="Campana", video_path="clip.mp4", lines=[line(), line("Segunda", start_seconds=2)]
     )
 
-    assert "talk over each other" in result and "line 1" in result
-    assert "Shorten line 1" in result and "adjustment_reason" in result
-    assert files.written == {}
+    graph = ffmpeg.calls[-1][ffmpeg.calls[-1].index("-filter_complex") + 1]
+    assert "adelay=0|0" in graph and "adelay=4350|4350" in graph  # the second waits for the first, plus a short pause
+    assert "Placed one after another: line 2 starts at 4.3s instead of 2s" in result
+    assert list(files.written) == ["Campana/clip-con-voz.mp4"]
+
+
+async def test_lines_in_the_wrong_order_are_still_said_in_order_of_their_start(ffmpeg, said):
+    ffmpeg.speech_seconds = [2.0, 2.0]
+
+    await tools(FakeFiles())["AddVoiceoverToVideo"].handler(
+        project="Campana", video_path="clip.mp4", lines=[line("Después", start_seconds=5), line("Primero", start_seconds=1)]
+    )
+
+    assert [said_line["text"] for said_line in said] == ["Después", "Primero"]
+    graph = ffmpeg.calls[-1][ffmpeg.calls[-1].index("-filter_complex") + 1]
+    assert "adelay=1000|1000" in graph and "adelay=5000|5000" in graph
+
+
+async def test_a_retry_does_not_pay_again_for_a_line_it_did_not_change(ffmpeg, said):
+    ffmpeg.speech_seconds = [9.0, 9.0, 2.0]
+    tool = tools(FakeFiles())["AddVoiceoverToVideo"]
+
+    await tool.handler(project="Campana", video_path="clip.mp4", lines=[line("Hola uno"), line("Hola dos", start_seconds=5)])
+    await tool.handler(project="Campana", video_path="clip.mp4", lines=[line("Hola uno"), line("Hola", start_seconds=5)], overwrite=True)
+
+    assert [said_line["text"] for said_line in said] == ["Hola uno", "Hola dos", "Hola"]
 
 
 async def test_the_mix_is_levelled_to_a_normal_loudness(ffmpeg, said):
@@ -362,9 +386,9 @@ def test_a_voiceover_asks_the_user_every_time_and_shows_the_words_first():
 
     assert tool.requires_approval and tool.always_ask
     assert "0s  Hola, bienvenidos" in preview and "5.5s  Escríbenos" in preview
-    assert "voice marin" in preview and "replaced" in preview
+    assert "voz marin" in preview and "reemplazando el sonido original" in preview
     assert "clip.mp4" in tool.describe(project="Campana", video_path="clip.mp4")
-    assert "RETRY" not in preview
+    assert "REINTENTO" not in preview
 
 
 async def test_the_retry_after_a_refusal_shows_the_user_the_refusal_and_every_change(ffmpeg, said):
@@ -379,11 +403,11 @@ async def test_the_retry_after_a_refusal_shows_the_user_the_refusal_and_every_ch
         adjustment_reason="La línea 1 se pasaba del final del clip, así que la acorté.",
     )
 
-    assert preview.startswith("RETRY -- CHANGED FROM WHAT YOU APPROVED")
-    assert "past the end" in preview
-    assert "Why it was changed: La línea 1 se pasaba" in preview
-    assert f'line 1 (8 -> 2 words): "{long_line}" -> "Escríbenos hoy"' in preview
-    assert preview.index("RETRY") < preview.index("7s  Escríbenos hoy")
+    assert preview.startswith("REINTENTO -- DISTINTO DE LO QUE APROBASTE")
+    assert "las líneas juntas duran" in preview and "the lines take" not in preview
+    assert "Por qué se cambió: La línea 1 se pasaba" in preview
+    assert f'línea 1 (8 -> 2 palabras): "{long_line}" -> "Escríbenos hoy"' in preview
+    assert preview.index("REINTENTO") < preview.index("7s  Escríbenos hoy")
 
 
 async def test_a_retry_with_no_reason_still_lists_what_changed_including_the_clip_and_speed(ffmpeg, said):
@@ -395,9 +419,9 @@ async def test_a_retry_with_no_reason_still_lists_what_changed_including_the_cli
         project="Campana", video_path="clip-largo.mp4", speed=1.2, lines=[line(start_seconds=5)],
     )
 
-    assert "the assistant gave no reason" in preview
-    assert "the clip: clip.mp4 -> clip-largo.mp4" in preview
-    assert "speed: 1.0 -> 1.2" in preview and "line 1 start: 7s -> 5s" in preview
+    assert "el asistente no dio motivo" in preview
+    assert "el clip: clip.mp4 -> clip-largo.mp4" in preview
+    assert "la velocidad: 1.0 -> 1.2" in preview and "inicio de la línea 1: 7 s -> 5 s" in preview
 
 
 async def test_after_a_voice_that_fits_the_next_call_is_not_shown_as_a_retry(ffmpeg, said):
@@ -408,7 +432,7 @@ async def test_after_a_voice_that_fits_the_next_call_is_not_shown_as_a_retry(ffm
 
     preview = tool.preview(project="Campana", video_path="clip.mp4", lines=[line()])
 
-    assert "RETRY" not in preview
+    assert "REINTENTO" not in preview
 
 
 def test_without_an_openai_key_there_is_no_voiceover_but_the_free_sound_tool_stays():

@@ -51,6 +51,17 @@ class BuildHtmlPage(BaseModel):
         "The page builder then follows that skill's method, rules and templates too -- "
         "without it, it never sees them. Pass it whenever you read a skill for this work.",
     )
+    revise_path: str | None = Field(
+        default=None,
+        description="Optional. Set it to CHANGE a page that already exists, instead of building a "
+        "new one: the path, in `project`, of that page. Nothing is redesigned -- the page is read "
+        "and only what the brief asks for is edited in place, so every other word, number, colour "
+        "and section stays exactly as it was. The brief is then ONLY the list of changes ('remove "
+        "the third paragraph', 'add a row for May to the table'). If output_path is another path, the "
+        "page is copied there first and the original is left alone. Use this for every "
+        "'change / remove / add / fix this part of the page' request; build from scratch only "
+        "when the user wants a new page or a redesign.",
+    )
 
 
 class CheckPage(BaseModel):

@@ -2,9 +2,10 @@ from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from src.assistants.context import ToolContext
-from src.core.exceptions import ConflictError, NotFoundError
+from src.core.exceptions import ApplicationError, ConflictError, NotFoundError
 from src.core.tools.domain import Tool
 from src.projects import config as projects_config
+from src.projects.domain import Project
 
 from . import use_cases as background_use_cases
 from .domain import BackgroundTaskCreate, TaskStatus
@@ -49,7 +50,28 @@ def build(
         deliver_to_project: str | None = None,
         deliver_to_path: str | None = None,
         skills: list[str] | None = None,
+        revises: list[str] | None = None,
     ) -> str:
+        # Checked now, while someone can answer: a revision of a file that is not there would
+        # otherwise be a worker that quietly makes a new one.
+        sources: list[tuple[Project, str, str]] = []
+        for reference in dict.fromkeys(ref.strip() for ref in revises or [] if ref.strip()):
+            name, _, path = reference.removeprefix("project:").partition("/")
+            path = path.strip("/")
+            try:
+                source = await files.project(name)
+                entry = await files.entry(source, path) if path else None
+            except ApplicationError as exc:
+                return f"No task was started: cannot revise '{reference}' ({exc.message}). Find the exact file first."
+            if entry is None:
+                return f"No task was started: '{reference}' names a whole project. Name the file to change."
+            sources.append((source, path, entry.name))
+
+        if sources and not (deliver_to_project or "").strip():
+            # a revision goes back where the file is, or it would be a second copy beside it
+            deliver_to_project = sources[0][0].name
+            deliver_to_path = deliver_to_path or sources[0][1].rpartition("/")[0] or "."
+
         # Unless the user named a folder, finished work goes to the drafts project rather
         # than being left in the workspace they never browse.
         deliver_to_project = (deliver_to_project or "").strip() or projects_config.DRAFTS_PROJECT
@@ -71,6 +93,8 @@ def build(
                     unknown=", ".join(unknown), held=", ".join(sorted(held)) or "none"
                 )
             instructions = background_use_cases.with_skills(instructions, named)
+        if sources:
+            instructions = background_use_cases.with_revision(instructions, [name for _, _, name in sources])
 
         # Committed on its own, apart from the turn: the worker picks the task up in
         # seconds, and the turn may not commit for minutes.
@@ -85,6 +109,14 @@ def build(
                 deliver_path=deliver_to_path,
             )
         )
+
+        # the originals go into the worker's folder byte for byte, before it starts
+        if sources:
+            workspace = await files.workspace()
+            folder = background_use_cases.task_path(task)
+            await files.make_folder(workspace, folder)
+            for source, path, _name in sources:
+                await files.copy(source, path, workspace, folder, replace=True)
 
         await enqueue(task.id)
 

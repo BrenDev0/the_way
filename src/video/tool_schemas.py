@@ -238,7 +238,10 @@ class VoiceLine(BaseModel):
         min_length=1, max_length=600,
         description="The exact words, in the language they are spoken in, spelled and accented as they must sound",
     )
-    start_seconds: float = Field(default=0, ge=0, description="Seconds into the clip when it starts; 0 is the first frame")
+    start_seconds: float = Field(
+        default=0, ge=0,
+        description="The earliest second the line may start; 0 is the first frame. Lines are said one after another and never over each other: a line that would start while the one before is still talking waits for it, so this is only a wish for where it begins",
+    )
 
 
 class AddVoiceoverToVideo(BaseModel):
@@ -251,12 +254,14 @@ class AddVoiceoverToVideo(BaseModel):
     The user approves every call and sees the words first, so write the lines in full, in the
     client's language. A sentence is ONE line: never cut a sentence into lines, or the voice
     stops and restarts with a gap in the middle. Use several lines only for separate sentences
-    that really are seconds apart. Fit them to the clip: at a natural pace about 2 words a second, so a
-    6 s clip holds about 10 words and an 8 s clip about 14 -- leave a pause between lines instead
-    of filling every second. A line that would end after the clip does, or over the next line, is
-    refused; then shorten the words of that line and call again -- never remake, extend or re-edit
-    the clip to fit the voice, and never speed the voice up. Every change you make to the text or
-    the audio after a refusal goes in adjustment_reason, which the user reads before approving.
+    that really are seconds apart. Fit the whole script to the clip: at a natural pace about 2 words a
+    second, so a 6 s clip holds about 10 words and an 8 s clip about 14, pauses included. The lines are
+    said one after another and never over each other (a line that would start too early is moved
+    later, and the reply says so), so you do not have to time them exactly -- only the total has to
+    fit. If the whole script is longer than the clip it is refused once, with how many words to cut in
+    total; shorten the lines and call again -- never remake, extend or re-edit the clip to fit the voice,
+    and never speed the voice up. Every change you make to the text or the audio after a refusal goes
+    in adjustment_reason, which the user reads before approving.
     The voice is levelled to a normal loudness. It costs a few cents; the picture is not touched.
     For on-screen talking with moving lips use GenerateVideo with the lines in its prompt instead."""
 
@@ -291,3 +296,48 @@ class AddVoiceoverToVideo(BaseModel):
         "given in the task and why it was necessary, in the user's language -- e.g. 'Line 4 took 2.0s and ran 0.9s past "
         "the 9s clip, so I cut it from 7 words to 4: ...'. Shown to the user above the words for approval.",
     )
+
+
+class VideoScene(BaseModel):
+    source_path: str = Field(
+        description="A picture (.png, .jpg, .webp) or a clip (.mp4, .mov) in the project, or as "
+        "project:<name>/<path>."
+    )
+    seconds: float | None = Field(
+        default=None,
+        gt=0,
+        le=30,
+        description="How long it is on screen. A picture defaults to 3 seconds; a clip to all of it "
+        "(a shorter number keeps only its start).",
+    )
+
+
+class ComposeVideo(BaseModel):
+    """Join several pictures and clips of a project into ONE video, in the order given, and save
+    it as an .mp4. This is how a video is made from the user's own images ("use these three
+    images in the video"): AnimateImage takes one start picture and one end picture and
+    GenerateVideo takes none, so only this puts every picture in. Each scene is cropped (or padded)
+    to the video's shape; pictures can drift slowly (zoom), and scenes can cut or cross-fade. The
+    result has no sound -- add a voice with AddVoiceoverToVideo, words with AddTextToVideo and a
+    logo with AddLogoToVideo afterwards. It costs nothing and asks nothing.
+
+    EVERY scene the user asked for must be in the list: a picture left out is a picture they
+    asked for and did not get."""
+
+    project: str = Field(description=PROJECT)
+    scenes: list[VideoScene] = Field(min_length=1, max_length=12, description="In the order they appear.")
+    output_path: str = Field(description=OUTPUT_PATH)
+    aspect_ratio: Literal["16:9", "9:16", "1:1", "4:3", "3:4"] = Field(
+        default="16:9", description="The video's shape: 9:16 for reels, stories and TikTok."
+    )
+    fit: Literal["cover", "contain"] = Field(
+        default="cover",
+        description="cover fills the frame and crops the edges of a picture of another shape; contain "
+        "shows all of it with black bars.",
+    )
+    motion: Literal["none", "zoom"] = Field(
+        default="none", description="zoom: each picture pushes in slowly, so it is not a still. Clips are left as they are."
+    )
+    transition: Literal["cut", "fade"] = Field(default="cut", description="How one scene gives way to the next.")
+    transition_seconds: float = Field(default=0.5, ge=0.1, le=2, description="The length of a fade.")
+    overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")

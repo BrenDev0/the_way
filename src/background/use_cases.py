@@ -26,6 +26,21 @@ TASK_RESUMED = (
 )
 
 
+def paused_result(produced: str, reason: str, detail: str, resumable: bool = True) -> str:
+    carry_on = (
+        "Nothing is lost: the run is kept exactly where it stopped. Once the cause is fixed (the "
+        "limit has passed, credit added, the key replaced), call ResumeBackgroundTask with this "
+        "task's id -- do not start it again from scratch."
+        if resumable
+        else "Its place could not be kept, so it cannot be resumed; to redo it, start a new task."
+    )
+    said = f"{reason}: {detail}" if detail else reason
+    return (
+        f"TASK PAUSED -- the AI provider could not be reached ({said}). {produced} It is not "
+        f"complete and nothing was delivered. {carry_on}"
+    )
+
+
 def stopped_result(produced: str, resumable: bool = True) -> str:
     carry_on = (
         "It keeps its place: if the user wants it to carry on, call ResumeBackgroundTask with "
@@ -78,6 +93,35 @@ SKILLS_TO_FOLLOW = (
 def with_skills(instructions: str, skills: Sequence[str]) -> str:
     listed = "\n".join(f"- {name}" for name in skills)
     return f"{SKILLS_TO_FOLLOW.format(skills=listed)}\n\n{instructions}"
+
+
+# Heads the list of files a revision starts from. They are copied into the task folder byte for
+# byte before the worker begins, so it changes them in place instead of writing them out again.
+REVISION_HEADER = (
+    "THIS IS A REVISION. The files below are the ones to change. They are already in your task folder, "
+    "exactly as the user has them, under their own names. Change them in place with EditProjectFile, one "
+    "small replacement per requested change (read a file first, all of it, page by page if it is long). "
+    "Do not write them again from scratch -- not with WriteProjectFile, not with BuildHtmlPage, not by "
+    "regenerating an image -- and change nothing the user did not ask to change: every other word, "
+    "number, section, style and file stays exactly as it is. If a requested change cannot be made as an "
+    "edit, say so in your report rather than rebuilding the file.\n"
+    "Files to revise:\n{files}"
+)
+_REVISED_LINE = re.compile(r"^- (.+)$", re.MULTILINE)
+
+
+def with_revision(instructions: str, names: Sequence[str]) -> str:
+    listed = "\n".join(f"- {name}" for name in names)
+    return f"{REVISION_HEADER.format(files=listed)}\n\n{instructions}"
+
+
+def revised_names(instructions: str) -> frozenset[str]:
+    """The names of the files a task was started to revise, read back from its instructions."""
+    head, found, rest = instructions.partition("Files to revise:\n")
+    if not found or not head.startswith("THIS IS A REVISION."):
+        return frozenset()
+    block = rest.split("\n\n", 1)[0]
+    return frozenset(match.group(1).strip() for match in _REVISED_LINE.finditer(block))
 
 
 def _not_found() -> NotFoundError:
@@ -183,17 +227,43 @@ async def deliver(
     if destination.strip("/."):
         await files.make_folder(target, destination)
 
-    delivered = []
+    declared = revised_names(task.instructions)
+    delivered, replaced, kept = [], [], []
     for child in children:
+        place = f"{destination.strip('/')}/{child.name}" if destination.strip("/.") else child.name
+        try:
+            existing = await files.entry(target, place)
+        except NotFoundError:
+            existing = None
+        # A task started to revise named files may replace only those: anything else of the
+        # same name it made on the way is not what the user asked to change.
+        if declared and existing is not None and child.name not in declared:
+            kept.append(place)
+            continue
         # a revision lands on the file it revises -- that is what delivering it means
         count, landed = await files.copy(workspace, f"{root}/{child.name}", target, destination, replace=True)
         delivered.append(f"{landed} ({count} file{'' if count == 1 else 's'})")
+        if existing is not None:
+            replaced.append(place)
 
     unwrapped = (
         "" if root == task_path(task)
         else f" (dropped the redundant {root[len(task_path(task)) + 1:]}/ level the worker added)"
     )
-    return f"Delivered to {target.name}/{destination.strip('/') or '.'}{unwrapped}: {', '.join(delivered)}"
+    report = f"Delivered to {target.name}/{destination.strip('/') or '.'}{unwrapped}: {', '.join(delivered)}"
+    report += f"\nThe original stays in .the_way/{task_path(task)}/."
+    if replaced:
+        report += (
+            f"\nThis REPLACED what was already in {target.name}: {', '.join(replaced)}. Tell the user "
+            "that file was overwritten -- if it came from another task, give each task its own folder."
+        )
+    if kept:
+        report += (
+            f"\nNOT delivered: the task was only to revise {', '.join(sorted(declared))}, and "
+            f"{', '.join(kept)} already exist there, so they were left untouched. The task's own "
+            f"version is in .the_way/{task_path(task)}/ if the user wants it."
+        )
+    return report
 
 
 def reports_incomplete(report: str) -> bool:

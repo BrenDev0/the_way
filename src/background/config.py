@@ -9,6 +9,15 @@ TEMPERATURE = 0.5
 # rather than merely inefficient; the prompt handles the inefficient kind.
 MAX_ITERATIONS = 80
 
+# When the model cannot be reached mid-run (a rate limit, a timeout, a provider error), the
+# worker waits and carries on from the same step instead of losing the run: first the time the
+# provider asked for, else this much, doubling each time up to the cap. Past the attempts -- or for
+# a reason waiting does not fix (no credit, a refused key) -- the run is kept and the task is
+# parked, to be resumed.
+LLM_WAIT_ATTEMPTS = 6
+LLM_WAIT_SECONDS = 20
+LLM_WAIT_MAX_SECONDS = 300
+
 TASKS_FOLDER = "tasks"
 
 # What a worker may use. No desktop tools (nobody is at the desktop), nothing destructive
@@ -25,6 +34,8 @@ TOOLS = frozenset(
         "ReadProjectFile",
         "WriteProjectFile",
         "EditProjectFile",
+        # puts an existing file into the task folder byte for byte (writes are confined to it)
+        "CopyProjectPath",
         "CreateProjectFolder",
         "BuildHtmlPage",
         "HtmlToPdf",
@@ -41,6 +52,7 @@ TOOLS = frozenset(
         "OverlayImage",
         "AddTextToVideo",
         "AddLogoToVideo",
+        "ComposeVideo",
         "RemoveVideoAudio",
         # Always ask: the worker suspends on these until the user approves (see jobs.py).
         "GenerateImages",
