@@ -52,6 +52,8 @@ def unavailable(context: ToolContext) -> list[str]:
         missing.append("image generation -- no OpenAI key has been set up for this organization")
     if not video_tools.available(context):
         missing.append("video generation -- no fal key has been set up for this organization")
+    if not video_tools.motion_available():
+        missing.append("videos made from code -- the motion service has not been set up")
     return missing
 
 

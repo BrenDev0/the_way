@@ -86,6 +86,10 @@ def available(context: ToolContext) -> bool:
     return str(Provider.FAL) in context.credentials
 
 
+def motion_available(motion: Any = None) -> bool:
+    return not isinstance(motion or motion_client.from_settings(), motion_client.UnavailableMotion)
+
+
 def voiceover_available(context: ToolContext) -> bool:
     return str(Provider.OPENAI) in context.credentials
 
@@ -970,16 +974,17 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         AddLogoToVideo.__name__: Tool(schema=AddLogoToVideo, handler=add_logo_to_video),
         RemoveVideoAudio.__name__: Tool(schema=RemoveVideoAudio, handler=remove_video_audio),
         ComposeVideo.__name__: Tool(schema=ComposeVideo, handler=compose_video),
-        ReadVideoTheme.__name__: Tool(schema=ReadVideoTheme, handler=read_video_theme),
-        RenderCodeVideo.__name__: Tool(
+    }
+    if motion_available(motion):
+        tools[ReadVideoTheme.__name__] = Tool(schema=ReadVideoTheme, handler=read_video_theme)
+        tools[RenderCodeVideo.__name__] = Tool(
             schema=RenderCodeVideo,
             handler=render_code_video,
             requires_approval=True,
             always_ask=True,
             describe=_describe_scene,
             preview=_preview_scene,
-        ),
-    }
+        )
     if credential is not None:
         tools[AddVoiceoverToVideo.__name__] = Tool(
             schema=AddVoiceoverToVideo,

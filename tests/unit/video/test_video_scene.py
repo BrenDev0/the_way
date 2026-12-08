@@ -231,3 +231,11 @@ def test_the_theme_is_only_in_the_import_map_when_asked_for():
     assert f'"theme": "{motion_config.THEME_BASE}blocks.js"' in mapped and '"three"' in mapped
     with pytest.raises(ValueError):
         VideoRequest(html="x", width=640, height=360, seconds=1, theme="lego")
+
+
+def test_without_a_motion_service_the_tools_are_not_offered_at_all():
+    offered = tools(FakeFiles(), UnavailableMotion())
+
+    assert "RenderCodeVideo" not in offered and "ReadVideoTheme" not in offered
+    assert "ComposeVideo" in offered
+    assert video_tools.motion_available(FakeMotion()) and not video_tools.motion_available(UnavailableMotion())
