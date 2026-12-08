@@ -24,10 +24,13 @@ from src.api_keys.domain import Provider
 from src.assistants.context import ToolContext
 from src.core.exceptions import NotFoundError, ValidationError
 from src.core.tools.domain import Tool, ToolImage, ToolOutput
+from src.motion.schemas import VideoRequest
+from src.motion_client import client as motion_client
+from src.motion_client.client import MotionUnavailable
 from src.projects import html_images
 from src.projects.domain import ProjectFile
 
-from . import compose, config, overlay, sound, speech
+from . import compose, config, overlay, sound, speech, themes
 from .tool_schemas import (
     AddLogoToVideo,
     AddTextToVideo,
@@ -37,7 +40,9 @@ from .tool_schemas import (
     EditVideo,
     GenerateVideo,
     LipSyncVideo,
+    ReadVideoTheme,
     RemoveVideoAudio,
+    RenderCodeVideo,
 )
 
 logger = logging.getLogger(__name__)
@@ -47,7 +52,7 @@ logger = logging.getLogger(__name__)
 NAMES = (GenerateVideo.__name__, AnimateImage.__name__, EditVideo.__name__, LipSyncVideo.__name__)
 LOCAL_NAMES = (
     AddTextToVideo.__name__, AddLogoToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__,
-    ComposeVideo.__name__,
+    ComposeVideo.__name__, RenderCodeVideo.__name__, ReadVideoTheme.__name__,
 )
 
 NO_KEY = (
@@ -59,6 +64,11 @@ NO_KEY = (
 NO_OPENAI_KEY = (
     "A voiceover needs an OpenAI key, and none has been set up for this organization. "
     "Tell them Xplorers sets keys up for their organization; do not try again."
+)
+
+NO_MOTION = (
+    "Videos made from code need the motion service, and it is not set up or not answering. "
+    "Tell the user to contact Xplorers; do not try again."
 )
 
 STOPPED = (
@@ -173,7 +183,17 @@ def _checklist(info: overlay.VideoInfo, shape: str | None) -> str:
     )
 
 
-async def look(made: bytes, said: str, shape: str | None) -> str | ToolOutput:
+SCENE_CHECKLIST = (
+    "Frames from its start, middle and end are attached. Look at them before you use the video: "
+    "(1) the picture is not empty or black -- the scene is in view, lit, and fills the frame as intended; "
+    "(2) nothing is cut off by the edges and no text overlaps other text or the subject; "
+    "(3) every word is spelled exactly as asked and readable against its background. If any of these "
+    "fails, fix the code and make it again -- the user approves each new video -- or report the task "
+    "INCOMPLETE and say what was wrong."
+)
+
+
+async def look(made: bytes, said: str, shape: str | None, checklist: str | None = None) -> str | ToolOutput:
     """The saved clip's report, with frames of it for the agent to check before it goes on."""
     try:
         sheet, info = await overlay.frame_sheet(made)
@@ -181,7 +201,7 @@ async def look(made: bytes, said: str, shape: str | None) -> str | ToolOutput:
         logger.warning("No frames could be taken from a made clip: %s", exc)
         return f"{said}. No frames could be taken to check it ({exc}); say so in the report."
     return ToolOutput(
-        text=f"{said}. {_checklist(info, shape)}",
+        text=f"{said}. {checklist or _checklist(info, shape)}",
         images=(ToolImage(base64.b64encode(sheet).decode("ascii"), "image/jpeg"),),
     )
 
@@ -200,6 +220,32 @@ def _preview_generate(
 ) -> str:
     length = f"{seconds} s" if seconds else "duración por defecto"
     return f"{_mp4(output_path)} -- {length}, {aspect_ratio}\n\n{prompt}"
+
+
+SCENE_SIZES = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
+SCENE_SHORT_SIDE = {"720p": 720, "1080p": 1080}
+
+
+def _scene_size(aspect_ratio: str, resolution: str) -> tuple[int, int]:
+    across, down = SCENE_SIZES.get(aspect_ratio, (16, 9))
+    short = SCENE_SHORT_SIDE.get(resolution, 720)
+    scale = short / min(across, down)
+    return round(across * scale), round(down * scale)
+
+
+def _describe_scene(project: str, output_path: str, **_: Any) -> str:
+    return f"generar un video con código en {project}: {_mp4(output_path)}"
+
+
+THEME_LABELS = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro"}
+
+
+def _preview_scene(
+    output_path: str, summary: str, seconds: float, aspect_ratio: str = "16:9",
+    resolution: str = "720p", fps: int = 30, theme: str | None = None, **_: Any,
+) -> str:
+    styled = f", tema {THEME_LABELS.get(theme or "", theme)}" if theme else ""
+    return f"{_mp4(output_path)} -- {seconds:g} s, {aspect_ratio}, {resolution}, {fps} fps{styled}, sin sonido\n\n{summary}"
 
 
 def _describe_animate(project: str, image_path: str, output_path: str, **_: Any) -> str:
@@ -617,9 +663,10 @@ def build(context: ToolContext) -> dict[str, Tool]:
     }
 
 
-def build_local(context: ToolContext) -> dict[str, Tool]:
+def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
     files = context.files
     credential = context.credentials.get(str(Provider.OPENAI))
+    motion = motion or motion_client.from_settings()
 
     async def destination(
         project: str, video_path: str, output_path: str | None, suffix: str, overwrite: bool
@@ -790,6 +837,57 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
             aspect_ratio,
         )
 
+    async def render_code_video(
+        project: str,
+        output_path: str,
+        summary: str,
+        html: str,
+        seconds: float,
+        aspect_ratio: str = "16:9",
+        resolution: str = "720p",
+        fps: int = 30,
+        theme: str | None = None,
+        overwrite: bool = False,
+    ) -> str | ToolOutput:
+        target = await files.project(project)
+        wanted = output_path
+        if ref := html_images.project_ref(wanted):
+            wanted = ref[1]
+        path = _mp4(wanted)
+        try:
+            existing = await files.entry(target, path)
+        except NotFoundError:
+            existing = None
+        except ValidationError as exc:
+            return f"output_path '{path}' cannot be used: {exc.message}. Give a plain path inside the project."
+        if existing is not None and not overwrite and isinstance(existing, ProjectFile):
+            return (
+                f"{target.name}/{path} already exists. Pick another output_path, or pass "
+                "overwrite=true if the user wants it replaced."
+            )
+        width, height = _scene_size(aspect_ratio, resolution)
+        try:
+            request = VideoRequest(html=html, width=width, height=height, fps=fps, seconds=seconds, theme=theme)
+            made = await motion.video(request)
+        except MotionUnavailable as exc:
+            logger.warning("The motion service is not available: %s", exc)
+            return NO_MOTION
+        except ValueError as exc:
+            logger.warning("A scene could not be rendered for %s/%s: %s", target.name, path, exc)
+            return f"The scene could not be rendered: {exc}. Fix the code and call again."
+        saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+        return await look(
+            made,
+            f"Saved {target.name}/{path}: {width}x{height}, {seconds:g}s at {fps} fps, no sound, {saved.size_bytes:,} bytes",
+            None,
+            SCENE_CHECKLIST,
+        )
+
+    async def read_video_theme(theme: str) -> str:
+        if theme not in themes.KEYS:
+            return f"No theme named '{theme}'. The themes are: {', '.join(themes.KEYS)}."
+        return themes.guide(theme)
+
     async def remove_video_audio(
         project: str, video_path: str, output_path: str | None = None, overwrite: bool = False
     ) -> str:
@@ -872,6 +970,15 @@ def build_local(context: ToolContext) -> dict[str, Tool]:
         AddLogoToVideo.__name__: Tool(schema=AddLogoToVideo, handler=add_logo_to_video),
         RemoveVideoAudio.__name__: Tool(schema=RemoveVideoAudio, handler=remove_video_audio),
         ComposeVideo.__name__: Tool(schema=ComposeVideo, handler=compose_video),
+        ReadVideoTheme.__name__: Tool(schema=ReadVideoTheme, handler=read_video_theme),
+        RenderCodeVideo.__name__: Tool(
+            schema=RenderCodeVideo,
+            handler=render_code_video,
+            requires_approval=True,
+            always_ask=True,
+            describe=_describe_scene,
+            preview=_preview_scene,
+        ),
     }
     if credential is not None:
         tools[AddVoiceoverToVideo.__name__] = Tool(

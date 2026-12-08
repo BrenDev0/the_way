@@ -1,5 +1,5 @@
 """Settings are split by service, as docker-compose.yml is: shared (api and worker), api,
-worker, migrate and render. The deployment sets one flat environment per service, so a
+worker, migrate, render and motion. The deployment sets one flat environment per service, so a
 variable's name is a contract with it. These tests keep the split from changing that, and
 prove that a service loads only what it needs."""
 
@@ -19,6 +19,7 @@ MODULES = {
     "src.core.settings.worker": "worker (the api loads it too, to build the same broker)",
     "src.core.settings.migrate": "migrate",
     "src.core.settings.render": "render",
+    "src.core.settings.motion": "motion",
 }
 
 # Every variable a service may be given, as it is named today. Adding one is a decision:
@@ -33,6 +34,7 @@ VARIABLES = {
     "BUCKET_NAME", "BUCKET_PREFIX", "BUCKET_ENDPOINT", "BUCKET_PUBLIC_ENDPOINT", "BUCKET_REGION",
     "BUCKET_ACCESS_KEY_ID", "BUCKET_SECRET_ACCESS_KEY",
     "PUBLIC_API_URL", "FILE_LINK_SECRET", "RENDER_URL", "RENDER_SHARED_SECRET",
+    "MOTION_URL", "MOTION_SHARED_SECRET",
     # api
     "CORS_ALLOWED_ORIGINS", "REQUEST_SIGNATURE_WINDOW_SECONDS",
     "RATE_LIMIT_MAX_REQUESTS", "RATE_LIMIT_WINDOW_SECONDS", "RATE_LIMIT_BLOCK_SECONDS",
@@ -46,6 +48,8 @@ VARIABLES = {
     "TASKIQ_HEARTBEAT_SECONDS", "TASKIQ_HEARTBEAT_MAX_SECONDS",
     # render
     "RENDER_TIMEOUT_SECONDS", "RENDER_MAX_CONCURRENT", "RENDER_RESTART_AFTER",
+    # motion
+    "MOTION_TIMEOUT_SECONDS", "MOTION_MAX_CONCURRENT",
 }
 
 
@@ -94,14 +98,16 @@ def test_no_variable_is_declared_twice_among_the_modules_one_process_loads():
     assert twice == {}
 
 
-def test_only_two_names_are_read_by_more_than_one_service():
+def test_only_three_names_are_read_by_more_than_one_service():
     """DATABASE_URL: the app and the migrate service. RENDER_SHARED_SECRET: the callers send
-    it and the render service checks it, so it has to be the same value on both."""
+    it and the render service checks it, so it has to be the same value on both. The same
+    goes for MOTION_SHARED_SECRET and the motion service."""
     across = {name: set(modules) for name, modules in declared().items() if len(modules) > 1}
 
     assert across == {
         "DATABASE_URL": {"src.core.settings.shared", "src.core.settings.migrate"},
         "RENDER_SHARED_SECRET": {"src.core.settings.shared", "src.core.settings.render"},
+        "MOTION_SHARED_SECRET": {"src.core.settings.shared", "src.core.settings.motion"},
     }
 
 
@@ -122,6 +128,7 @@ def test_what_each_service_must_be_given():
     assert required("src.core.settings.api") == set()
     assert required("src.core.settings.worker") == set()
     assert required("src.core.settings.render") == set()
+    assert required("src.core.settings.motion") == set()
 
 
 def test_migrate_starts_with_only_the_database_url(tmp_path):
@@ -224,3 +231,27 @@ def test_a_service_ignores_variables_that_belong_to_another():
     from src.core.settings.api import ApiSettings
 
     assert not hasattr(ApiSettings(), "DATABASE_URL")
+
+
+def test_motion_starts_with_an_empty_environment_and_loads_none_of_the_apps(tmp_path):
+    result = run_clean(
+        "import sys; import src.motion.config as c; "
+        "assert c.SHARED_SECRET == '' and c.MAX_CONCURRENT == 1 and c.TIMEOUT_SECONDS == 600; "
+        "loaded = [m for m in ('shared', 'api', 'worker') if f'src.core.settings.{m}' in sys.modules]; "
+        "assert not loaded, loaded",
+        {},
+        tmp_path,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_motion_reads_its_limits_from_its_environment(tmp_path):
+    result = run_clean(
+        "import src.motion.config as c; "
+        "assert (c.SHARED_SECRET, c.MAX_CONCURRENT, c.TIMEOUT_SECONDS) == ('s3cret', 3, 90.0)",
+        {"MOTION_SHARED_SECRET": "s3cret", "MOTION_MAX_CONCURRENT": "3", "MOTION_TIMEOUT_SECONDS": "90"},
+        tmp_path,
+    )
+
+    assert result.returncode == 0, result.stderr

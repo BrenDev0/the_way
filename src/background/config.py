@@ -54,6 +54,7 @@ TOOLS = frozenset(
         "AddLogoToVideo",
         "ComposeVideo",
         "RemoveVideoAudio",
+        "ReadVideoTheme",
         # Always ask: the worker suspends on these until the user approves (see jobs.py).
         "GenerateImages",
         "EditImage",
@@ -61,6 +62,7 @@ TOOLS = frozenset(
         "AnimateImage",
         "EditVideo",
         "LipSyncVideo",
+        "RenderCodeVideo",
         "AddVoiceoverToVideo",
         "WebSearch",
         "MapWebPages",

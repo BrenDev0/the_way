@@ -35,6 +35,8 @@ x-shared-environment: &shared-environment
   BUCKET_SECRET_ACCESS_KEY: ${BUCKET_SECRET_ACCESS_KEY}
   RENDER_URL: http://render:8100
   RENDER_SHARED_SECRET: ${RENDER_SHARED_SECRET:-}
+  MOTION_URL: http://motion:8200
+  MOTION_SHARED_SECRET: ${MOTION_SHARED_SECRET:-}
 
 services:
   postgres:
@@ -144,7 +146,7 @@ services:
       INVITATION_ACCEPT_URL: ${INVITATION_ACCEPT_URL}
       OWNER_INVITATION_ACCEPT_URL: ${OWNER_INVITATION_ACCEPT_URL}
       DESKTOP_DOWNLOAD_PAGE_URL: ${DESKTOP_DOWNLOAD_PAGE_URL:-}
-    networks: [default, render]
+    networks: [default, render, motion]
     ports:
       - "8000:8000"
     healthcheck:
@@ -182,7 +184,7 @@ services:
       # 85 together under Postgres's 100
       DATABASE_POOL_SIZE: ${WORKER_DATABASE_POOL_SIZE:-25}
       DATABASE_MAX_OVERFLOW: ${WORKER_DATABASE_MAX_OVERFLOW:-30}
-    networks: [default, render]
+    networks: [default, render, motion]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -219,8 +221,33 @@ services:
       retries: 10
       start_period: 15s
 
+  # Videos made from code (src/motion). It runs JavaScript an agent wrote, so it is fenced
+  # harder than render: none of the app's secrets, an internal network with no way out, and
+  # the page is refused every address in code besides. No published port.
+  motion:
+    image: ${MOTION_IMAGE:-the-way-motion:local}
+    restart: unless-stopped
+    environment:
+      MOTION_SHARED_SECRET: ${MOTION_SHARED_SECRET:-}
+    networks: [motion]
+    mem_limit: 2g
+    cpus: 2.0
+    shm_size: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+      - /home/app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8200/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
 networks:
   render:
+  motion:
+    internal: true
 
 volumes:
   postgres_data:

@@ -75,6 +75,11 @@ class SharedSettings(AppSettings):
     RENDER_URL: str | None = None
     RENDER_SHARED_SECRET: str | None = None
 
+    # The motion service: videos made from code (src/motion). Its own settings are motion.py;
+    # MOTION_SHARED_SECRET must be the same value on both sides.
+    MOTION_URL: str | None = None
+    MOTION_SHARED_SECRET: str | None = None
+
     def require_smtp_host(self) -> str:
         if not self.SMTP_HOST:
             raise InternalServerError(

@@ -53,6 +53,15 @@ EXPOSE 8100
 CMD ["uvicorn", "src.render.app:app", "--host", "0.0.0.0", "--port", "8100", "--workers", "1"]
 
 
+# The motion service (src/motion): the render image again, started on its own app. It runs
+# JavaScript an agent wrote and encodes with ffmpeg (already in base).
+FROM render AS motion
+
+EXPOSE 8200
+
+CMD ["uvicorn", "src.motion.app:app", "--host", "0.0.0.0", "--port", "8200", "--workers", "1"]
+
+
 # The API image, and what `docker build .` gives: last, so it stays the default target.
 FROM base AS app
 

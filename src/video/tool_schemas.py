@@ -341,3 +341,68 @@ class ComposeVideo(BaseModel):
     transition: Literal["cut", "fade"] = Field(default="cut", description="How one scene gives way to the next.")
     transition_seconds: float = Field(default=0.5, ge=0.1, le=2, description="The length of a fade.")
     overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
+
+
+SCENE_CONTRACT = (
+    "A complete HTML page that draws the video with Three.js, one frame at a time. The page must "
+    "define window.renderFrame(seconds), which draws the picture for that moment and returns (it may "
+    "be async); the server calls it for every frame from 0 up to the length, so the page never runs "
+    "its own clock: no requestAnimationFrame loop, no Date.now, performance.now, setTimeout or "
+    "unseeded Math.random -- everything is a function of `seconds`. Load Three.js with "
+    "`<script type=\"module\">import * as THREE from 'three';</script>` (r170; no other import "
+    "works). Create the WebGLRenderer with {antialias: true, preserveDrawingBuffer: true}, size it "
+    "to innerWidth x innerHeight and append its canvas to a body with margin 0 and overflow hidden. "
+    "There is NO network and no files: no fonts, images or models from a URL (small images may be "
+    "data: URIs; text is drawn with system sans-serif, as a canvas texture or an HTML element over "
+    "the canvas -- both appear in the video, with the exact spelling you give them). Anything that "
+    "loads asynchronously goes in a promise assigned to window.sceneReady."
+)
+
+
+class RenderCodeVideo(BaseModel):
+    """Make a video from code: a Three.js scene is played frame by frame in a real browser and
+    saved as an .mp4. For graphics, 3D, motion design, explainers, title and end cards, charts
+    and product mock-ups -- anything drawn, never filmed. For footage of people and real places
+    use GenerateVideo instead.
+
+    The user approves every call, and the video has no sound: add a voice with AddVoiceoverToVideo.
+    Text inside the scene is exact, unlike a generated clip. The reply carries frames from the
+    video: look at them before you use it -- if the picture is empty, black, cut off or its text
+    is unreadable, fix the code and call again (the user approves each new call). If the scene
+    throws, the reply carries the error."""
+
+    project: str = Field(description=PROJECT)
+    output_path: str = Field(description=OUTPUT_PATH)
+    summary: str = Field(
+        max_length=800,
+        description="What the video shows, second by second in plain words, in the user's language. "
+        "The user reads this to approve the call; do not put code in it.",
+    )
+    html: str = Field(description=SCENE_CONTRACT)
+    seconds: float = Field(gt=0, le=30, description="Length of the video; at most 30.")
+    aspect_ratio: Literal["16:9", "9:16", "1:1"] = Field(
+        default="16:9", description="9:16 for reels, stories and TikTok."
+    )
+    resolution: Literal["720p", "1080p"] = Field(
+        default="720p", description="1080p takes about twice as long to make; 720p unless the task asks."
+    )
+    fps: int = Field(default=30, ge=12, le=30, description="Frames per second.")
+    theme: Literal["blocks", "anime", "neon"] | None = Field(
+        default=None,
+        description="The visual theme when the task names one: then call ReadVideoTheme first, and the page can "
+        "`import { ... } from 'theme'` for that theme's helpers. Leave out for a free style; the page then "
+        "has no 'theme' import.",
+    )
+    overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
+
+
+class ReadVideoTheme(BaseModel):
+    """Read how to build a video in one of the visual themes (Bloques, Anime, Neón retro): its
+    rules, its helper functions and a complete example scene that renders correctly. Read it
+    BEFORE you write the scene for a task that names a theme, then call RenderCodeVideo with the
+    same theme. It costs nothing and asks nothing."""
+
+    theme: Literal["blocks", "anime", "neon"] = Field(
+        description="blocks: plastic toy bricks. anime: cel-shaded, outlines, speed lines, impact text. "
+        "neon: synthwave night, glowing grid and wireframes."
+    )
