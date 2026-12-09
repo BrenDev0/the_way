@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { clamp01, easeInOutCubic, lerp, rng } from './common.js';
+import { interiorKit } from './interior.js';
 
 const FONT = '"Liberation Sans", "DejaVu Sans", Arial, sans-serif';
 const vec = (a) => (a instanceof THREE.Vector3 ? a.clone() : new THREE.Vector3(...a));
@@ -381,16 +382,23 @@ export function kit(style) {
     return { group, street: road, shops: named, fronts };
   }
 
-  return { block, signText, iconSign, shopFront, building, tree, lampPost, street, shoppingStreet, person: (o) => person(style, o) };
+  const someone = (o) => person(style, o);
+  const inside = interiorKit(style, { block, signText, person: someone });
+  return { block, signText, iconSign, shopFront, building, tree, lampPost, street, shoppingStreet, person: someone, ...inside };
 }
 
 // ---------------------------------------------------------------------------------------------
-// A person: a figure with legs, arms and a head on joints, who can walk (with no foot sliding),
-// stand, wave and turn their head to look at something. Root at the feet, facing +z.
+// A person: a figure on joints -- hips, knees, shoulders, elbows, a neck -- who can walk (with no
+// foot sliding), stand, sit, talk (mouth, head and hands), listen and nod, laugh, wave, point,
+// reach for things and hold them, type, and turn their head to look at something. Root at the
+// feet, facing +z. Every frame starts from reset() and adds what the person is doing; the scene
+// plan does this for you.
+
+const REST_ARM = 0.07;
 
 export function person(style, {
   skin = style.palette.skin, shirt = style.palette.shirt, pants = style.palette.pants, hair = style.palette.hair,
-  shoes = style.palette.shoes, height = 1.75,
+  shoes = style.palette.shoes, height = 1.75, headphones = null, seed = 1,
 } = {}) {
   const s = height / 1.75;
   const root = new THREE.Group();
@@ -404,77 +412,212 @@ export function person(style, {
   };
   const round = style.rounded;
   const limb = (w, h, d) => (round ? new THREE.CapsuleGeometry(Math.min(w, d) / 2, Math.max(0.01, h - Math.min(w, d)), 4, 10) : new THREE.BoxGeometry(w, h, d));
+  const joint = (parent, x, y, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
 
   const hips = 0.92 * s;
-  const joint = (x, y) => { const g = new THREE.Group(); g.position.set(x, y, 0); body.add(g); return g; };
-  const legL = joint(-0.12 * s, hips);
-  const legR = joint(0.12 * s, hips);
-  for (const leg of [legL, legR]) {
-    leg.add(part(limb(0.2 * s, 0.86 * s, 0.22 * s), pants, 'cloth', 0, -0.44 * s, 0));
-    leg.add(part(new THREE.BoxGeometry(0.22 * s, 0.1 * s, 0.32 * s), shoes, 'shoe', 0, -0.87 * s, 0.05 * s));
-  }
-  body.add(part(round ? new THREE.CapsuleGeometry(0.2 * s, 0.32 * s, 4, 12) : new THREE.BoxGeometry(0.5 * s, 0.62 * s, 0.28 * s), shirt, 'cloth', 0, hips + 0.3 * s, 0));
-  const armL = joint(-0.32 * s, hips + 0.56 * s);
-  const armR = joint(0.32 * s, hips + 0.56 * s);
-  for (const arm of [armL, armR]) {
-    arm.add(part(limb(0.15 * s, 0.56 * s, 0.15 * s), shirt, 'cloth', 0, -0.26 * s, 0));
-    arm.add(part(round ? new THREE.SphereGeometry(0.075 * s, 10, 8) : new THREE.BoxGeometry(0.13 * s, 0.13 * s, 0.13 * s), skin, 'skin', 0, -0.58 * s, 0));
-  }
-  const neck = joint(0, hips + 0.66 * s);
+  const thigh = 0.46 * s;
+  const shin = 0.38 * s;
+  const legs = [-1, 1].map((side) => {
+    const hip = joint(body, side * 0.12 * s, hips);
+    hip.add(part(limb(0.2 * s, thigh + 0.06 * s, 0.22 * s), pants, 'cloth', 0, -thigh / 2, 0));
+    const knee = joint(hip, 0, -thigh);
+    knee.add(part(limb(0.18 * s, shin + 0.04 * s, 0.2 * s), pants, 'cloth', 0, -shin / 2, 0));
+    knee.add(part(new THREE.BoxGeometry(0.22 * s, 0.1 * s, 0.32 * s), shoes, 'shoe', 0, -shin - 0.03 * s, 0.05 * s));
+    return { hip, knee };
+  });
+  const torso = joint(body, 0, hips);
+  torso.add(part(round ? new THREE.CapsuleGeometry(0.2 * s, 0.32 * s, 4, 12) : new THREE.BoxGeometry(0.5 * s, 0.62 * s, 0.28 * s), shirt, 'cloth', 0, 0.3 * s, 0));
+  const upper = 0.28 * s;
+  const fore = 0.26 * s;
+  const arms = [-1, 1].map((side) => {
+    const shoulder = joint(torso, side * 0.32 * s, 0.56 * s);
+    shoulder.add(part(limb(0.15 * s, upper + 0.06 * s, 0.15 * s), shirt, 'cloth', 0, -upper / 2, 0));
+    const elbow = joint(shoulder, 0, -upper);
+    elbow.add(part(limb(0.13 * s, fore + 0.04 * s, 0.13 * s), shirt, 'cloth', 0, -fore / 2, 0));
+    const hand = joint(elbow, 0, -fore - 0.04 * s);
+    hand.add(part(round ? new THREE.SphereGeometry(0.075 * s, 10, 8) : new THREE.BoxGeometry(0.13 * s, 0.13 * s, 0.13 * s), skin, 'skin', 0, 0, 0));
+    return { shoulder, elbow, hand, side };
+  });
+  const neck = joint(torso, 0, 0.66 * s);
   const headSize = round ? 0.25 * s : 0.2 * s;
-  const head = part(round ? new THREE.SphereGeometry(headSize, 20, 16) : new THREE.CylinderGeometry(headSize, headSize, 0.36 * s, 20), skin, 'skin', 0, round ? 0.26 * s : 0.2 * s, 0);
-  neck.add(head);
-  const hairCap = part(
+  neck.add(part(round ? new THREE.SphereGeometry(headSize, 20, 16) : new THREE.CylinderGeometry(headSize, headSize, 0.36 * s, 20), skin, 'skin', 0, round ? 0.26 * s : 0.2 * s, 0));
+  neck.add(part(
     round ? new THREE.SphereGeometry(headSize * 1.06, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55) : new THREE.CylinderGeometry(headSize * 1.06, headSize * 1.06, 0.12 * s, 20),
     hair, 'hair', 0, round ? 0.28 * s : 0.36 * s, round ? -0.02 * s : 0,
-  );
-  neck.add(hairCap);
-  // a face: eyes (and a smile) drawn on a small plane at the front of the head
-  const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(headSize * 1.3, headSize * 0.9),
-    new THREE.MeshBasicMaterial({ map: faceTexture(style), transparent: true, depthWrite: false }),
-  );
+  ));
+  if (headphones) {
+    const band = part(new THREE.TorusGeometry(headSize * 1.12, 0.025 * s, 6, 16, Math.PI), headphones, 'metal', 0, round ? 0.27 * s : 0.22 * s, 0);
+    neck.add(band);
+    for (const side of [-1, 1]) neck.add(part(new THREE.CylinderGeometry(0.07 * s, 0.07 * s, 0.06 * s, 12).rotateZ(Math.PI / 2), headphones, 'metal', side * headSize * 1.1, round ? 0.25 * s : 0.2 * s, 0));
+  }
+  // the face: eyes and a mouth drawn on a plane at the front of the head, one picture per expression
+  const faces = faceTextures(style);
+  const faceMaterial = new THREE.MeshBasicMaterial({ map: faces.smile, transparent: true, depthWrite: false });
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(headSize * 1.3, headSize * 0.9), faceMaterial);
   face.position.set(0, round ? 0.24 * s : 0.2 * s, headSize + 0.005);
   neck.add(face);
 
-  const state = { phase: 0 };
-  root.userData = {
+  const wave = (t, k) => Math.sin(t * k + seed * 1.7);
+  const setFace = (name) => { if (faceMaterial.map !== faces[name]) { faceMaterial.map = faces[name]; faceMaterial.needsUpdate = true; } };
+  const blinking = (t) => ((t + seed * 0.37) % 3.1) < 0.12;
+  // aims an arm (from its shoulder) at a world point, elbow slightly bent, by amount 0..1
+  const aimArm = (arm, point, amount, bend = 0.15) => {
+    root.updateMatrixWorld(true);
+    const local = torso.worldToLocal(vec(point)).sub(arm.shoulder.position);
+    const want = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), local.normalize());
+    arm.shoulder.quaternion.slerp(want, clamp01(amount));
+    arm.elbow.rotation.x = -bend * clamp01(amount);
+  };
+  const ud = {
     kind: 'person',
     height,
-    // limbs for a walk: phase in radians, amount 0 (standing) .. 1 (full stride)
+    seated: 0,
+    // every joint back to standing still, arms down, smiling
+    reset() {
+      body.position.set(0, 0, 0);
+      torso.rotation.set(0, 0, 0);
+      neck.rotation.set(0, 0, 0);
+      for (const leg of legs) { leg.hip.rotation.set(0, 0, 0); leg.knee.rotation.set(0, 0, 0); }
+      for (const arm of arms) {
+        arm.shoulder.rotation.set(0, 0, arm.side * REST_ARM);
+        arm.elbow.rotation.set(-0.12, 0, 0);
+      }
+      ud.seated = 0;
+      setFace('smile');
+    },
+    // a walk: phase in radians, amount 0 (standing) .. 1 (full stride)
     pose(phase, amount = 1) {
       const swing = Math.sin(phase) * 0.55 * amount;
-      legL.rotation.x = swing;
-      legR.rotation.x = -swing;
-      armL.rotation.x = -swing * 0.8;
-      armR.rotation.x = swing * 0.8;
-      armL.rotation.z = -0.06;
-      armR.rotation.z = 0.06;
+      legs[0].hip.rotation.x = swing;
+      legs[1].hip.rotation.x = -swing;
+      legs[0].knee.rotation.x = Math.max(0, -Math.cos(phase)) * 0.5 * amount;
+      legs[1].knee.rotation.x = Math.max(0, Math.cos(phase)) * 0.5 * amount;
+      arms[0].shoulder.rotation.x = -swing * 0.8;
+      arms[1].shoulder.rotation.x = swing * 0.8;
+      arms[0].elbow.rotation.x = -0.12 - 0.25 * amount;
+      arms[1].elbow.rotation.x = -0.12 - 0.25 * amount;
       body.position.y = Math.abs(Math.cos(phase)) * 0.04 * s * amount;
-      state.phase = phase;
+    },
+    // sitting on a seat `seatHeight` high (0 standing .. 1 seated); the root stays where the hips are
+    sit(amount = 1, seatHeight = 0.47) {
+      const k = THREE.MathUtils.smootherstep(clamp01(amount), 0, 1);
+      ud.seated = k;
+      body.position.y = (seatHeight + 0.06 * s - hips) * k;
+      for (const leg of legs) {
+        leg.hip.rotation.x = -Math.PI / 2 * k;
+        leg.knee.rotation.x = Math.PI / 2 * k;
+      }
+      torso.rotation.x = 0.05 * k;
+    },
+    // hands resting in front, as on a table or a lap
+    restHands(amount = 1) {
+      const k = clamp01(amount);
+      for (const arm of arms) {
+        arm.shoulder.rotation.x = -0.75 * k;
+        arm.shoulder.rotation.z = arm.side * (REST_ARM + 0.1 * k);
+        arm.elbow.rotation.x = -0.12 - 0.85 * k;
+      }
+    },
+    // talking: the mouth opens and closes in syllables, the head moves, and the hands make the
+    // gestures people make when they explain something. energy 0..1.
+    talk(t, energy = 1) {
+      const e = clamp01(energy);
+      const syllable = Math.max(0, Math.sin(t * 13 + seed) * Math.sin(t * 5.3 + seed * 2));
+      setFace(blinking(t) ? 'blink' : syllable > 0.25 ? 'open' : 'smile');
+      neck.rotation.x += wave(t, 3.1) * 0.08 * e;
+      neck.rotation.z += wave(t, 1.7) * 0.06 * e;
+      torso.rotation.x += 0.05 * e + wave(t, 1.3) * 0.03 * e;
+      torso.rotation.y += wave(t, 0.9) * 0.08 * e;
+      // beats: one hand, then the other, then both, rising and opening on the stressed words
+      const beat = (t * 0.9 + seed) % 3;
+      const lift = (k) => Math.max(0, Math.sin(t * 4.2 + k)) * e;
+      arms.forEach((arm, i) => {
+        const active = beat < 1 ? i === 1 : beat < 2 ? i === 0 : true;
+        const g = active ? 0.55 + 0.45 * lift(i * 1.9) : 0.15;
+        arm.shoulder.rotation.x = -0.55 - 0.5 * g;
+        arm.shoulder.rotation.z = arm.side * (REST_ARM + 0.25 * g + 0.15 * Math.max(0, wave(t, 2.3 + i)) * g);
+        arm.elbow.rotation.x = -0.9 - 0.6 * g;
+        arm.elbow.rotation.y = arm.side * 0.35 * g;
+      });
+    },
+    // listening: still and attentive, a small nod now and then, mouth closed
+    listen(t, amount = 1) {
+      setFace(blinking(t) ? 'blink' : 'smile');
+      const nodding = Math.max(0, Math.sin(t * 0.8 + seed * 3)) ** 6;
+      neck.rotation.x += Math.sin(t * 9) * 0.1 * nodding * amount + 0.05 * amount;
+      neck.rotation.z += 0.07 * amount * Math.sin(seed);
+    },
+    nod(t, amount = 1) { neck.rotation.x += Math.max(0, Math.sin(t * 8)) * 0.22 * clamp01(amount); },
+    laugh(t, amount = 1) {
+      const k = clamp01(amount);
+      setFace('laugh');
+      neck.rotation.x -= 0.25 * k;
+      torso.rotation.x -= 0.08 * k;
+      body.position.y += Math.abs(Math.sin(t * 14)) * 0.02 * s * k;
+      for (const arm of arms) arm.shoulder.rotation.x += Math.sin(t * 14) * 0.05 * k;
+    },
+    wave(t, amount = 1) {
+      const arm = arms[1];
+      arm.shoulder.rotation.z = (2.6 + Math.sin(t * 9) * 0.35) * clamp01(amount);
+      arm.shoulder.rotation.x = 0;
+      arm.elbow.rotation.x = -0.3 * clamp01(amount);
+    },
+    // an arm pointing at a world point ('right' or 'left' hand)
+    point(point, amount = 1, hand = 'right') { aimArm(arms[hand === 'left' ? 0 : 1], point, amount, 0.05); },
+    // a hand reaching for a world point (to take something, press a button)
+    reach(point, amount = 1, hand = 'right') { aimArm(arms[hand === 'left' ? 0 : 1], point, amount, 0.35); },
+    // carrying something in front at chest height
+    carry(amount = 1) {
+      const k = clamp01(amount);
+      for (const arm of arms) {
+        arm.shoulder.rotation.x = THREE.MathUtils.lerp(arm.shoulder.rotation.x, -0.55, k);
+        arm.shoulder.rotation.z = arm.side * REST_ARM;
+        arm.elbow.rotation.x = THREE.MathUtils.lerp(arm.elbow.rotation.x, -1.25, k);
+      }
+    },
+    type(t, amount = 1) {
+      ud.restHands(amount);
+      arms.forEach((arm, i) => { arm.elbow.rotation.x += Math.max(0, Math.sin(t * 22 + i * 2)) * 0.12 * amount; });
+      neck.rotation.x += 0.15 * amount;
     },
     // turn the head toward a world point (limited like a neck), by amount 0..1
     lookAt(point, amount = 1) {
       root.updateMatrixWorld(true);
       const local = root.worldToLocal(vec(point));
       const yaw = Math.atan2(local.x, local.z);
+      const eye = (hips + 0.75 * s) + body.position.y;
+      const pitch = Math.atan2(eye - local.y, Math.hypot(local.x, local.z));
       neck.rotation.y = THREE.MathUtils.clamp(yaw, -1.2, 1.2) * clamp01(amount);
+      neck.rotation.x += THREE.MathUtils.clamp(pitch, -0.5, 0.6) * clamp01(amount) * 0.7;
     },
-    wave(t, amount = 1) {
-      armR.rotation.z = (2.6 + Math.sin(t * 9) * 0.35) * clamp01(amount);
-      armR.rotation.x = 0;
-    },
-    parts: { legL, legR, armL, armR, neck, head, body },
+    // where the eyes are, in the world (for the camera)
+    eyes() { root.updateMatrixWorld(true); return neck.localToWorld(new THREE.Vector3(0, headSize, headSize * 0.5)); },
+    chest() { root.updateMatrixWorld(true); return torso.localToWorld(new THREE.Vector3(0, 0.35 * s, 0)); },
+    hand(side = 'right') { return arms[side === 'left' ? 0 : 1].hand; },
+    setFace,
+    parts: { legL: legs[0].hip, legR: legs[1].hip, armL: arms[0].shoulder, armR: arms[1].shoulder, neck, torso, body },
   };
-  root.userData.pose(0, 0);
+  root.userData = ud;
+  ud.reset();
   return root;
 }
 
-function faceTexture(style) {
-  return canvasTexture(128, 96, (ctx) => {
-    ctx.fillStyle = css(style.palette.eyes);
-    const big = style.rounded;
+const faceCache = new Map();
+function faceTextures(style) {
+  if (faceCache.has(style)) return faceCache.get(style);
+  const ink = css(style.palette.eyes);
+  const big = style.rounded;
+  const draw = (mouth, eyes = 'open') => canvasTexture(128, 96, (ctx) => {
+    ctx.fillStyle = ink;
+    ctx.strokeStyle = ink;
     for (const x of [40, 88]) {
+      if (eyes === 'closed') {
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(x, 42, 8, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+        continue;
+      }
       ctx.beginPath();
       ctx.ellipse(x, 44, big ? 9 : 6, big ? 15 : 8, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -483,15 +626,24 @@ function faceTexture(style) {
         ctx.beginPath();
         ctx.arc(x + 3, 38, 4, 0, 7);
         ctx.fill();
-        ctx.fillStyle = css(style.palette.eyes);
+        ctx.fillStyle = ink;
       }
     }
-    ctx.strokeStyle = css(style.palette.eyes);
     ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(64, 62, 12, 0.25 * Math.PI, 0.75 * Math.PI);
-    ctx.stroke();
+    if (mouth === 'smile') {
+      ctx.beginPath();
+      ctx.arc(64, 62, 12, 0.25 * Math.PI, 0.75 * Math.PI);
+      ctx.stroke();
+    } else {
+      const tall = mouth === 'laugh' ? 14 : 8;
+      ctx.beginPath();
+      ctx.ellipse(64, 72, mouth === 'laugh' ? 13 : 9, tall, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   });
+  const set = { smile: draw('smile'), open: draw('open'), laugh: draw('laugh', 'closed'), blink: draw('smile', 'closed') };
+  faceCache.set(style, set);
+  return set;
 }
 
 // ---------------------------------------------------------------------------------------------

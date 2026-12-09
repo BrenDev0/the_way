@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -358,6 +358,14 @@ class ComposeVideo(BaseModel):
     overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
 
 
+SCENE_PLAN = (
+    "A scene plan -- the way to make a video in a theme with places and people: { set, actors, props, "
+    "actions, shots } as ReadVideoTheme describes. The theme builds it from tested pieces (rooms, furniture, "
+    "people who sit, talk, gesture, walk and pick things up) and a director frames every shot (wide, "
+    "close-up, over the shoulder, reaction, insert, follow...) in this video's shape. Its shots are the "
+    "storyboard's shots, one for one. Give a plan or html, not both; a plan needs a theme."
+)
+
 SCENE_CONTRACT = (
     "A complete HTML page that draws the video with Three.js, one frame at a time. The page must "
     "define window.renderFrame(seconds), which draws the picture for that moment and returns (it may "
@@ -398,7 +406,8 @@ class RenderCodeVideo(BaseModel):
         "when retrying, what changed from the last attempt and why. The user reads this to approve the call; "
         "do not put code in it.",
     )
-    html: str = Field(description=SCENE_CONTRACT)
+    plan: dict[str, Any] | None = Field(default=None, description=SCENE_PLAN)
+    html: str | None = Field(default=None, description="Instead of a plan, for what no plan can show: " + SCENE_CONTRACT)
     seconds: float = Field(gt=0, le=30, description="Length of the video; at most 30.")
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = Field(
         default="16:9", description="9:16 for reels, stories and TikTok."
@@ -465,9 +474,10 @@ class DrawStoryboard(BaseModel):
     saved as a .jpg. You see the sheet in the reply; the user sees it when they approve the
     storyboard (CreateStoryboard's pictures_path). Always do this right before CreateStoryboard.
 
-    - code videos: give the scene page you will render (the same html RenderCodeVideo takes, built
-      with the theme's pieces); each picture is the scene at the middle of its shot, exactly as the
-      video will show it. Free.
+    - code videos: give the scene plan (or page) you will render, exactly as RenderCodeVideo will
+      take it; each picture is the scene at the middle of its shot, exactly as the video will show
+      it. Free. A plan is critiqued first: shots that cover the video, cut often enough, different
+      from each other, everyone on screen and doing something.
     - generated videos: give each shot's prompt; a quick image model sketches it (about US$0.003 a
       picture), so the user judges the framing and look before any paid clip.
 
@@ -483,9 +493,12 @@ class DrawStoryboard(BaseModel):
     kind: Literal["code", "generated"] = Field(description="The same kind the storyboard will have.")
     aspect_ratio: Literal["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"] = Field(description="The video's shape.")
     shots: list[ShotPicture] = Field(min_length=1, max_length=12, description="The storyboard's shots, in order.")
+    plan: dict[str, Any] | None = Field(
+        default=None, description="Code videos: the scene plan you will render, as RenderCodeVideo takes it."
+    )
     html: str | None = Field(
         default=None,
-        description="Code videos: the complete scene page, as RenderCodeVideo takes it.",
+        description="Code videos without a plan: the complete scene page, as RenderCodeVideo takes it.",
     )
     theme: Literal["blocks", "anime", "neon"] | None = Field(default=None, description="Code videos: the scene's theme.")
 

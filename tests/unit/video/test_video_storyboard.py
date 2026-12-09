@@ -173,7 +173,7 @@ async def test_pictures_that_cannot_be_drawn_say_why_without_drawing():
     no_scene = await tool.handler(project="Campana", kind="code", aspect_ratio="9:16", shots=[{"start_seconds": 0, "end_seconds": 5}])
     no_prompt = await tool.handler(project="Campana", kind="generated", aspect_ratio="9:16", shots=[{"start_seconds": 0, "end_seconds": 5}])
 
-    assert "pass the html" in no_scene and "needs its prompt" in no_prompt and not motion.requests
+    assert "pass the plan (or html)" in no_scene and "needs its prompt" in no_prompt and not motion.requests
 
 
 def test_the_motion_service_draws_only_the_moments_asked_for():

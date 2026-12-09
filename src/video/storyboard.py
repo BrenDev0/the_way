@@ -83,8 +83,8 @@ def picture_problems(args: dict[str, Any]) -> str | None:
     if not drawing.path.lower().endswith(PICTURE_TYPES):
         return "path must end in .jpg, like 'storyboard.jpg'."
     found = _timeline(drawing.shots, None)
-    if drawing.kind == "code" and not (drawing.html or "").strip():
-        found.append("a code video's pictures are drawn from its scene: pass the html you will render")
+    if drawing.kind == "code" and not (drawing.html or "").strip() and drawing.plan is None:
+        found.append("a code video's pictures are drawn from its scene: pass the plan (or html) you will render")
     if drawing.kind == "code" and drawing.shots[-1].end_seconds > 30:
         found.append("a code video is at most 30 s")
     if drawing.kind == "generated":

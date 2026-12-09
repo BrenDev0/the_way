@@ -1,0 +1,118 @@
+{
+  "about": "A customer walks in, orders from the barista, and sits at a table; ends on the café sign.",
+  "aspect_ratio": "16:9",
+  "seconds": 10,
+  "plan": {
+    "set": {
+      "kind": "cafe",
+      "brand": "Soullens Café"
+    },
+    "actors": [
+      {
+        "id": "mia",
+        "at": "barista",
+        "look": {
+          "shirt": "#2bb673",
+          "hair": "#6b3a1f"
+        }
+      },
+      {
+        "id": "tom",
+        "at": "door",
+        "look": {
+          "shirt": "#ff8a3d",
+          "hair": "#14121c",
+          "skin": "#c98a5a"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "do": "walk",
+        "who": "tom",
+        "dest": "order",
+        "from": 0,
+        "to": 3.0
+      },
+      {
+        "do": "wave",
+        "who": "mia",
+        "from": 1.8,
+        "to": 3.2
+      },
+      {
+        "do": "conversation",
+        "between": [
+          "tom",
+          "mia"
+        ],
+        "from": 3.2,
+        "to": 6.4,
+        "turn": 1.6
+      },
+      {
+        "do": "nod",
+        "who": "mia",
+        "from": 6.4,
+        "to": 7.4
+      },
+      {
+        "do": "walk",
+        "who": "tom",
+        "dest": "table3a",
+        "from": 6.6,
+        "to": 9.0
+      },
+      {
+        "do": "look",
+        "who": "mia",
+        "at": "tom",
+        "from": 7.4,
+        "to": 10
+      },
+      {
+        "do": "listen",
+        "who": "tom",
+        "from": 9.0,
+        "to": 10
+      }
+    ],
+    "shots": [
+      {
+        "from": 0,
+        "to": 3.2,
+        "type": "wide",
+        "move": "pushIn"
+      },
+      {
+        "from": 3.2,
+        "to": 4.8,
+        "type": "overShoulder",
+        "of": "mia",
+        "over": "tom",
+        "move": "truckLeft"
+      },
+      {
+        "from": 4.8,
+        "to": 6.4,
+        "type": "closeUp",
+        "of": "tom",
+        "move": "pushIn"
+      },
+      {
+        "from": 6.4,
+        "to": 8.6,
+        "type": "follow",
+        "of": "tom",
+        "move": "static"
+      },
+      {
+        "from": 8.6,
+        "to": 10,
+        "type": "sign",
+        "of": "sign",
+        "move": "pullOut"
+      }
+    ]
+  }
+}

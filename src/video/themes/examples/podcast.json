@@ -1,0 +1,92 @@
+{
+  "about": "Two people talk across a podcast desk, laugh, and the video ends on the studio sign.",
+  "aspect_ratio": "9:16",
+  "seconds": 10,
+  "plan": {
+    "set": {
+      "kind": "podcastStudio",
+      "brand": "Soullens Studios"
+    },
+    "actors": [
+      {
+        "id": "ana",
+        "at": "host",
+        "look": {
+          "shirt": "#2b6bff",
+          "hair": "#3b2a20"
+        }
+      },
+      {
+        "id": "leo",
+        "at": "guest",
+        "look": {
+          "shirt": "#ff6fb5",
+          "hair": "#14121c",
+          "skin": "#c98a5a"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "do": "conversation",
+        "between": [
+          "ana",
+          "leo"
+        ],
+        "from": 0,
+        "to": 8.2,
+        "turn": 2.6
+      },
+      {
+        "do": "laugh",
+        "who": "leo",
+        "from": 8.2,
+        "to": 9.4
+      },
+      {
+        "do": "laugh",
+        "who": "ana",
+        "from": 8.4,
+        "to": 9.6
+      }
+    ],
+    "shots": [
+      {
+        "from": 0,
+        "to": 2.6,
+        "type": "wide",
+        "move": "pushIn"
+      },
+      {
+        "from": 2.6,
+        "to": 4.6,
+        "type": "closeUp",
+        "of": "leo",
+        "move": "pushIn",
+        "side": "left"
+      },
+      {
+        "from": 4.6,
+        "to": 6.3,
+        "type": "overShoulder",
+        "of": "ana",
+        "over": "leo",
+        "move": "truckRight"
+      },
+      {
+        "from": 6.3,
+        "to": 8.2,
+        "type": "reaction",
+        "of": "ana",
+        "move": "pushIn"
+      },
+      {
+        "from": 8.2,
+        "to": 10,
+        "type": "sign",
+        "of": "sign",
+        "move": "pullOut"
+      }
+    ]
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "about": "Someone types, the copier prints, they fetch the copies and walk out with them.",
+  "aspect_ratio": "16:9",
+  "seconds": 10,
+  "plan": {
+    "set": {
+      "kind": "office"
+    },
+    "actors": [
+      {
+        "id": "sam",
+        "at": "desk3",
+        "look": {
+          "shirt": "#00f0ff"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "do": "type",
+        "who": "sam",
+        "from": 0,
+        "to": 2.0
+      },
+      {
+        "do": "print",
+        "what": "printer",
+        "from": 1.2,
+        "to": 4.6,
+        "sheets": 6
+      },
+      {
+        "do": "walk",
+        "who": "sam",
+        "dest": "printer",
+        "from": 2.2,
+        "to": 5.0
+      },
+      {
+        "do": "pickUp",
+        "who": "sam",
+        "what": "printer",
+        "from": 5.2
+      },
+      {
+        "do": "walk",
+        "who": "sam",
+        "dest": "door",
+        "from": 6.4,
+        "to": 9.6
+      }
+    ],
+    "shots": [
+      {
+        "from": 0,
+        "to": 2.2,
+        "type": "medium",
+        "of": "sam",
+        "move": "pushIn"
+      },
+      {
+        "from": 2.2,
+        "to": 4.2,
+        "type": "insert",
+        "of": "printer",
+        "move": "pushIn"
+      },
+      {
+        "from": 4.2,
+        "to": 6.4,
+        "type": "medium",
+        "of": [
+          "sam",
+          "printer"
+        ],
+        "move": "orbitRight"
+      },
+      {
+        "from": 6.4,
+        "to": 10,
+        "type": "follow",
+        "of": "sam",
+        "side": "left",
+        "move": "static"
+      }
+    ]
+  }
+}

@@ -37,6 +37,7 @@ from . import (
     config,
     music,
     overlay,
+    scene_plan,
     sketches,
     sound,
     speech,
@@ -328,6 +329,30 @@ async def look(made: bytes, said: str, shape: str | None, checklist: str | None 
 # hidden by what passes in front. They belong in the scene, on the things that carry them.
 _HTML_TEXT = re.compile(r"<(h[1-6]|p|span|div|label)\b[^>]*>\s*[^<\s][^<]*</\1>", re.IGNORECASE)
 _SCRIPT_TEXT = re.compile(r"\.(textContent|innerText|innerHTML)\s*=(?!=)(?!\s*(?:''|\"\"|``))")
+
+
+def _scene_page(
+    html: str | None, plan: Any, theme: str | None, seconds: float, spans: list[tuple[float, float]] | None
+) -> str:
+    """The page to render: the html given, or the page that plays the plan. Raises ValueError with
+    what to fix."""
+    if plan is not None and (html or "").strip():
+        raise ValueError("give a plan or html, not both")
+    if plan is None:
+        if not (html or "").strip():
+            raise ValueError("give the scene: a plan (see ReadVideoTheme) or html")
+        return str(html)
+    if not theme:
+        raise ValueError("a plan is played by a theme: pass theme (blocks, anime or neon)")
+    if wrong := scene_plan.problems(plan, float(seconds), spans):
+        raise ValueError(wrong)
+    return scene_plan.page(plan, float(seconds))
+
+
+def _spans(board: Any) -> list[tuple[float, float]] | None:
+    if not isinstance(board, dict) or not board.get("shots"):
+        return None
+    return [(float(s["start_seconds"]), float(s["end_seconds"])) for s in board["shots"]]
 
 
 def _overlaid_text(html: str) -> str | None:
@@ -1021,23 +1046,28 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
 
     async def scene_follows_storyboard(
         project: str, storyboard_path: str = "", seconds: float = 0, aspect_ratio: str = "16:9",
-        theme: str | None = None, html: str = "", **_: Any,
+        theme: str | None = None, html: str | None = None, plan: Any = None, **_: Any,
     ) -> str | None:
-        """Checked before the user is asked: the scene is the approved storyboard's, and its words
-        are drawn into the world rather than laid over it."""
+        """Checked before the user is asked: the scene is the approved storyboard's, a plan passes
+        the editor's critique, and its words are drawn into the world rather than laid over it."""
         board = await approved_storyboard(files, project, storyboard_path)
         if isinstance(board, str):
             return board
         if wrong := storyboard.mismatch_code(board, float(seconds), aspect_ratio, theme):
             return wrong
-        return _overlaid_text(html)
+        try:
+            page = _scene_page(html, plan, theme, float(seconds), _spans(board))
+        except ValueError as exc:
+            return str(exc)
+        return _overlaid_text(page)
 
     async def render_code_video(
         project: str,
         output_path: str,
         summary: str,
-        html: str,
         seconds: float,
+        html: str | None = None,
+        plan: Any = None,
         storyboard_path: str = "",
         aspect_ratio: str = "16:9",
         resolution: str = "720p",
@@ -1046,6 +1076,10 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         overwrite: bool = False,
     ) -> str | ToolOutput:
         board = await approved_storyboard(files, project, storyboard_path)
+        try:
+            page = _scene_page(html, plan, theme, seconds, _spans(board))
+        except ValueError as exc:
+            return f"{exc}"
         target = await files.project(project)
         wanted = output_path
         if ref := html_images.project_ref(wanted):
@@ -1064,7 +1098,7 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             )
         width, height = _scene_size(aspect_ratio, resolution)
         try:
-            request = VideoRequest(html=html, width=width, height=height, fps=fps, seconds=seconds, theme=theme)
+            request = VideoRequest(html=page, width=width, height=height, fps=fps, seconds=seconds, theme=theme)
             made = await motion.video(request)
         except MotionUnavailable as exc:
             logger.warning("The motion service is not available: %s", exc)
@@ -1089,11 +1123,12 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         shots: list[dict[str, Any]],
         path: str = "storyboard.jpg",
         html: str | None = None,
+        plan: Any = None,
         theme: str | None = None,
     ) -> str | ToolOutput:
         if wrong := storyboard.picture_problems(
             {"project": project, "kind": kind, "aspect_ratio": aspect_ratio, "shots": shots, "path": path,
-             "html": html, "theme": theme}
+             "html": html, "plan": plan, "theme": theme}
         ):
             return wrong
         target = await files.project(project)
@@ -1103,9 +1138,14 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         spans = [(float(shot["start_seconds"]), float(shot["end_seconds"])) for shot in shots]
         labels = [storyboard.picture_label(n, start, end) for n, (start, end) in enumerate(spans, start=1)]
         columns = 6 if aspect_ratio in ("9:16", "3:4") else 3
+        if kind == "code":
+            try:
+                page = _scene_page(html, plan, theme, spans[-1][1], spans)
+            except ValueError as exc:
+                return f"{exc}"
         try:
             if kind == "code":
-                sheet = await _scene_pictures(motion, str(html), theme, aspect_ratio, spans, labels, columns)
+                sheet = await _scene_pictures(motion, page, theme, aspect_ratio, spans, labels, columns)
             else:
                 if fal is None:
                     return "Sketching a generated video's shots needs a fal key, and none has been set up for this organization."
@@ -1126,7 +1166,8 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         return ToolOutput(
             text=(
                 f"Saved {target.name}/{wanted} ({saved.size_bytes:,} bytes): {len(shots)} pictures, one per shot. "
-                f"{STORYBOARD_PICTURES_CHECKLIST} When they are right, call CreateStoryboard with "
+                f"{STORYBOARD_PICTURES_CHECKLIST} {scene_plan.RUBRIC if plan is not None else ''} "
+                "When they are right, call CreateStoryboard with "
                 f"pictures_path='{wanted}'."
             ),
             images=(ToolImage(base64.b64encode(sheet).decode("ascii"), "image/jpeg"),),

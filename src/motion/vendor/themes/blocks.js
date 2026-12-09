@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { play as playPlan } from './plan.js';
 import { createStage as baseStage, easeOutBounce, progress } from './common.js';
 import { canvasTexture, css, kit } from './world.js';
 
@@ -121,6 +122,7 @@ export const style = {
     interior: 0xfff1d6, interiorFloor: COLORS.tan, lampLight: 0xffe6b0,
     windowLit: '#ffe9a8', windowDark: '#5b88a8',
     leaves: COLORS.green, trunk: COLORS.brown,
+    roomWall: COLORS.white, roomFloor: COLORS.tan, furniture: COLORS.brown, accent: COLORS.blue,
     skin: 0xf2c79b, shirt: COLORS.red, pants: COLORS.blue, hair: COLORS.brown, shoes: COLORS.black, eyes: '#1b2a34',
   },
   material(color, kind, w = 1, h = 1, d = 1) {
@@ -155,8 +157,12 @@ export const style = {
   },
 };
 
-const pieces = kit(style);
+export const pieces = kit(style);
+
+// a whole scene from a plan (sets, people, actions, shots): see ReadVideoTheme
+export const play = (plan) => playPlan(plan, { pieces, createStage, style });
 export const { block, signText, iconSign, shopFront, building, tree, lampPost, street, shoppingStreet, person } = pieces;
+export const { podcastStudio, office, cafe, room, table, desk, chair, stool, sofa, counter, shelf, plant, floorLamp, pendantLight, rug, monitor, laptop, microphone, mug, acousticPanels, wallSign, poster, onAirLight, clock, box, paperStack, printer, coffeeMachine } = pieces;
 
 export function createStage(options = {}) {
   const stage = baseStage({ background: 0xbfe6ff, position: [9, 9, 15], lookAt: [0, 1.5, 0], ...options });

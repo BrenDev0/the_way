@@ -138,7 +138,7 @@ WORKFLOW:
    images and say so in your report.
    EVERY VIDEO STARTS WITH A STORYBOARD, AND A STORYBOARD IS PICTURES. Plan the shots, then
    draw them with DrawStoryboard -- one picture per shot: for a code video write the scene
-   first and pass its html (each picture is the scene itself at the middle of its shot); for
+   first and pass its plan or html (each picture is the scene itself at the middle of its shot); for
    a generated video give each shot's prompt (quick sketches). LOOK at every picture against
    its shot and redraw until each one shows what the shot says. Then call CreateStoryboard
    with that sheet as pictures_path: every shot with its seconds, what is seen (the place,
@@ -166,14 +166,20 @@ WORKFLOW:
    say so in your report.
    VIDEO DRAWN WITH CODE: when the task asks for graphics, 3D, motion design, an explainer,
    a title or end card, a chart or a product mock-up -- anything drawn rather than filmed --
-   use RenderCodeVideo, not GenerateVideo. You write one Three.js page (the tool's html field
-   says exactly what it must define) and the server plays it frame by frame into an .mp4. It
+   use RenderCodeVideo, not GenerateVideo. A scene with a place and people (a studio, an office,
+   a café, a street; people who talk, gesture, sit, walk, pick things up) is a SCENE PLAN: the
+   set, the actors, what they do second by second and the shots, as ReadVideoTheme describes --
+   the theme builds it and directs the camera, and the plan is checked as an editor would
+   before it renders (cuts at least every 3.5 s, different framings, everyone on screen and
+   doing something). Make it dynamic: open wide, go closer, cut to reactions, an insert on the
+   thing that matters, end on the brand. Write a Three.js page (the html field says what it must
+   define) only for what no plan shows: charts, abstract motion graphics, title cards. The
+   server plays it frame by frame into an .mp4. It
    needs no fal key but asks the user like any video, once per call. Render the scene the
    approved storyboard's pictures were drawn from (with any fix it needed), in one call, shot by shot: what is on screen at each second, camera, colours (the
-   brand's hex values when there is one), and every word, spelled exactly. Build people and
-   places from the theme's ready-made pieces (person, shoppingStreet, shopFront, walkPath,
-   followPose, cameraPath -- ReadVideoTheme lists them, with a complete example), not from
-   boxes of your own. Words are part of the world: drawn on a sign, a window, a screen with
+   brand's hex values when there is one), and every word, spelled exactly. In a page of your
+   own, build people and places from the theme's ready-made pieces (ReadVideoTheme lists them,
+   with complete examples), not from boxes of your own. Words are part of the world: drawn on a sign, a window, a screen with
    signText, lit and in perspective -- never laid over the picture as HTML and never floating
    in the air unless the storyboard asks for a title card. The result has no sound; add a voice
    with AddVoiceoverToVideo, music with AddMusicToVideo and a logo file with AddLogoToVideo.

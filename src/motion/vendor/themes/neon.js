@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { play as playPlan } from './plan.js';
 import { createStage as baseStage, gradientTexture, rng, textMesh } from './common.js';
 import { kit } from './world.js';
 
@@ -161,6 +162,7 @@ export const style = {
     interior: 0x2a0b45, interiorFloor: 0x1a0830, lampLight: 0xff2bd6,
     windowLit: '#ff8ae8', windowDark: '#1a1040',
     leaves: 0x07010f, trunk: 0x07010f,
+    roomWall: 0x120826, roomFloor: 0x0b0418, furniture: 0x1a0d33, accent: 0x2a0b45,
     skin: 0x0b0418, shirt: 0x0b0418, pants: 0x0b0418, hair: 0x0b0418, shoes: 0x0b0418, eyes: '#00f0ff',
   },
   material(color, kind) {
@@ -193,8 +195,12 @@ export const style = {
   },
 };
 
-const pieces = kit(style);
+export const pieces = kit(style);
+
+// a whole scene from a plan (sets, people, actions, shots): see ReadVideoTheme
+export const play = (plan) => playPlan(plan, { pieces, createStage, style });
 export const { block, signText, iconSign, shopFront, building, tree, lampPost, street, shoppingStreet, person } = pieces;
+export const { podcastStudio, office, cafe, room, table, desk, chair, stool, sofa, counter, shelf, plant, floorLamp, pendantLight, rug, monitor, laptop, microphone, mug, acousticPanels, wallSign, poster, onAirLight, clock, box, paperStack, printer, coffeeMachine } = pieces;
 
 export function createStage(options = {}) {
   const stage = baseStage({
