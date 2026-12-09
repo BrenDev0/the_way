@@ -477,7 +477,8 @@ class DrawStoryboard(BaseModel):
     project: str = Field(description=PROJECT)
     path: str = Field(
         default="storyboard.jpg",
-        description="Where to save the sheet inside the project, ending in .jpg -- beside the storyboard, in your task folder.",
+        description="Where to save the sheet inside the project, ending in .jpg -- in your task folder, named after the "
+        "video so it never replaces another video's storyboard: 'printer-neon-storyboard.jpg', not 'storyboard.jpg'.",
     )
     kind: Literal["code", "generated"] = Field(description="The same kind the storyboard will have.")
     aspect_ratio: Literal["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"] = Field(description="The video's shape.")
@@ -504,8 +505,9 @@ class CreateStoryboard(BaseModel):
     project: str = Field(description=PROJECT)
     path: str = Field(
         default="storyboard.json",
-        description="Where to save it inside the project, ending in .json -- in your task folder, e.g. "
-        "'.the_way/tasks/<task>/storyboard.json' or simply where the task's files go.",
+        description="Where to save it inside the project, ending in .json -- in your task folder, named after the video "
+        "so it never replaces another video's storyboard where it is delivered: 'printer-neon-storyboard.json', not "
+        "'storyboard.json'.",
     )
     pictures_path: str = Field(
         description="The sheet of pictures DrawStoryboard saved for these shots, in the same project. The user "

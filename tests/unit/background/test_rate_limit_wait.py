@@ -102,3 +102,35 @@ def test_a_paused_task_says_nothing_is_lost_and_how_to_carry_on():
     assert text.startswith("TASK PAUSED") and "rate_limit: Rate limit reached" in text
     assert "Nothing is lost" in text and "ResumeBackgroundTask" in text and "a.md" in text
     assert not text.startswith(background_use_cases.FAILURE_MARKER)
+
+
+async def test_a_worker_that_forgot_the_storyboards_music_is_sent_back_once_to_add_it(worker, monkeypatch):
+    from src.video import finish
+
+    checked = []
+
+    async def missing(files, folder):
+        checked.append(folder)
+        return "NOT FINISHED: add the music" if len(checked) == 1 else None
+
+    monkeypatch.setattr(finish, "missing_sound", missing)
+    llm = FakeLLM("RESULT: COMPLETE video listo", "RESULT: COMPLETE video listo, con música")
+
+    outcome = await worker.run(llm)
+
+    assert "con música" in outcome and checked == ["tasks/x-1234"]
+    assert "NOT FINISHED: add the music" in str(llm.received[1][-1])
+
+
+async def test_a_worker_is_sent_back_at_most_once(worker, monkeypatch):
+    from src.video import finish
+
+    async def missing(files, folder):
+        return "NOT FINISHED: add the music"
+
+    monkeypatch.setattr(finish, "missing_sound", missing)
+    llm = FakeLLM("RESULT: COMPLETE listo", "RESULT: COMPLETE the user refused the music")
+
+    outcome = await worker.run(llm)
+
+    assert "refused the music" in outcome and len(llm.received) == 2

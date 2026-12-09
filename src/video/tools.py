@@ -282,6 +282,19 @@ async def _scene_pictures(
     return sheet
 
 
+def _sound_still_to_add(board: dict[str, Any] | None) -> str:
+    """The sound the approved storyboard asks for: a rendered scene is silent, and the task is not
+    done until it is on."""
+    steps = []
+    if board and board.get("voiceover"):
+        steps.append("the voiceover with AddVoiceoverToVideo")
+    if board and board.get("music"):
+        steps.append(f"then the music '{board['music']}' with AddMusicToVideo (prompt in English)")
+    if not steps:
+        return ""
+    return " Once the picture is right, the storyboard still asks for " + ", ".join(steps) + ": the task is not finished without it."
+
+
 async def look_scene(made: bytes, said: str, board: dict[str, Any] | None) -> str | ToolOutput:
     """A code video's report with a frame per second, each labelled with its storyboard shot."""
     def label(second: float) -> str:
@@ -293,7 +306,7 @@ async def look_scene(made: bytes, said: str, board: dict[str, Any] | None) -> st
         logger.warning("No frames could be taken from a scene video: %s", exc)
         return f"{said}. No frames could be taken to check it ({exc}); say so in the report."
     return ToolOutput(
-        text=f"{said}. {SCENE_CHECKLIST}",
+        text=f"{said}. {SCENE_CHECKLIST}{_sound_still_to_add(board)}",
         images=(ToolImage(base64.b64encode(sheet).decode("ascii"), "image/jpeg"),),
     )
 

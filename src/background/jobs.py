@@ -35,6 +35,7 @@ from src.core.tools.ports import ToolEvents
 from src.images import config as images_config
 from src.projects.files import ProjectFiles
 from src.users.sqlalchemy import adapter as users_adapter
+from src.video import finish as video_finish
 from src.worker import dependencies as worker_dependencies
 
 from . import config, paused
@@ -316,12 +317,25 @@ async def _work(
     executor = Executor(tools, gate, recorder or context.events)
     decisions = resumed.decisions if resumed else None
     waits = 0
+    sent_back = False
     while True:
         try:
             outcome = await continue_assistant(
                 llm, executor, state, decisions=decisions,
                 max_iterations=config.MAX_ITERATIONS, should_stop=should_stop,
             )
+            # a worker that says it is done is held to the storyboard the user approved, once
+            if isinstance(outcome, AssistantRun) and outcome.finished and outcome.state is not None and not sent_back:
+                try:
+                    left = await video_finish.missing_sound(files, background_use_cases.task_path(task))
+                except Exception:  # noqa: BLE001 -- a check on the work must never lose the work
+                    logger.exception("Task %s: its storyboard could not be checked", task.id)
+                    left = None
+                if left:
+                    logger.info("Task %s: sent back to finish its storyboard: %s", task.id, left[:200])
+                    sent_back, decisions = True, None
+                    state = replace(outcome.state, messages=[*outcome.state.messages, llm_domain.user(left)])
+                    continue
             break
         except LLMUnavailable as exc:
             if exc.state is None:

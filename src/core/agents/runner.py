@@ -32,6 +32,8 @@ class AssistantRun:
     text: str
     finished: bool
     usage: TokenUsage = field(default_factory=TokenUsage)
+    # where a finished run ended, so a caller that finds something left undone can send it back
+    state: LoopState | None = None
 
 
 @dataclass(frozen=True)
@@ -92,7 +94,7 @@ async def continue_assistant(
         raise result.unavailable
 
     if result.status is LoopStatus.COMPLETED:
-        return AssistantRun(text=result.text, finished=True, usage=result.state.usage)
+        return AssistantRun(text=result.text, finished=True, usage=result.state.usage, state=result.state)
     return await _unfinished(llm, executor, result.state)
 
 
