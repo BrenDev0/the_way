@@ -234,3 +234,13 @@ async def test_music_needs_either_a_description_or_a_file_and_a_key_to_make_one(
 
 def test_the_storyboard_and_music_are_tools_of_the_background_worker_only():
     assert {"CreateStoryboard", "AddMusicToVideo"} <= set(video_tools.LOCAL_NAMES)
+
+
+def test_the_background_worker_may_use_every_video_tool():
+    # a worker told to make a storyboard but not given the tool writes the JSON by hand, and the
+    # render then refuses it as unapproved -- every video tool must be on the worker's list
+    from src.background import config as background_config
+    from src.video import tools as video_tools
+
+    missing = set(video_tools.NAMES + video_tools.LOCAL_NAMES) - background_config.TOOLS
+    assert not missing, missing

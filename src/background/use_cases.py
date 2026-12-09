@@ -36,7 +36,7 @@ def paused_result(produced: str, reason: str, detail: str, resumable: bool = Tru
     )
     said = f"{reason}: {detail}" if detail else reason
     return (
-        f"TASK PAUSED -- the AI provider could not be reached ({said}). {produced} It is not "
+        f"TASK PAUSED -- the AI provider could not be reached ({said}). \n{produced}\nIt is not "
         f"complete and nothing was delivered. {carry_on}"
     )
 
@@ -49,7 +49,7 @@ def stopped_result(produced: str, resumable: bool = True) -> str:
         else "Its place could not be kept, so it cannot be resumed; to redo it, start a new task."
     )
     return (
-        f"{STOPPED_MARKER} -- they pressed Stop before it finished. {produced} It is not "
+        f"{STOPPED_MARKER} -- they pressed Stop before it finished. \n{produced}\nIt is not "
         f"complete and nothing was delivered. {carry_on}"
     )
 
