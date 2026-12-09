@@ -199,3 +199,57 @@ async def restore_track(synced: bytes, original: bytes) -> bytes:
         if code != 0 or not target.exists():
             raise SoundError(f"the voice could not be put back: {err.decode(errors='replace').strip()[-300:]}")
         return target.read_bytes()
+
+
+# Under a voice the music dips while anyone speaks (sidechain compression keyed on the voice) and
+# comes back up between lines; on its own it plays at a normal level. It fades in and out with the
+# clip, loops when it is shorter, and is cut to the clip's length.
+MUSIC_FADE_IN_SECONDS = 0.6
+MUSIC_FADE_OUT_SECONDS = 1.5
+
+
+def music_command(
+    source: Path, music: Path, seconds: float, has_voice: bool, volume: float, target: Path
+) -> list[str]:
+    fade_out = min(MUSIC_FADE_OUT_SECONDS, seconds / 3)
+    shaped = (
+        f"[1:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{seconds:.3f},asetpts=N/SR/TB,"
+        f"afade=t=in:st=0:d={min(MUSIC_FADE_IN_SECONDS, seconds / 4):.3f},"
+        f"afade=t=out:st={max(0.0, seconds - fade_out):.3f}:d={fade_out:.3f}"
+    )
+    if has_voice:
+        steps = [
+            f"{shaped},volume={volume:.3f}[music]",
+            "[0:a]aresample=44100,aformat=channel_layouts=stereo,asplit=2[voice][key]",
+            "[music][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=350[ducked]",
+            "[voice][ducked]amix=inputs=2:duration=first:normalize=0[mix]",
+            f"[mix]loudnorm=I={config.VOICEOVER_LOUDNESS_LUFS}:TP=-1.5:LRA=11,aresample=44100[sound]",
+        ]
+    else:
+        steps = [f"{shaped},loudnorm=I={config.MUSIC_LOUDNESS_LUFS}:TP=-1.5:LRA=11,aresample=44100[sound]"]
+    return [
+        config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(source),
+        "-stream_loop", "-1", "-i", str(music),
+        "-filter_complex", ";".join(steps), "-map", "0:v", "-map", "[sound]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", f"{seconds:.3f}",
+        "-movflags", "+faststart", str(target),
+    ]
+
+
+async def lay_music(data: bytes, music: bytes, volume: float) -> tuple[bytes, overlay.VideoInfo]:
+    """The clip with music under it: under its voice when it has one, on its own otherwise."""
+    with tempfile.TemporaryDirectory(prefix="video-music-") as folder:
+        root = Path(folder)
+        source, track, target = root / "source", root / "music", root / "result.mp4"
+        source.write_bytes(data)
+        track.write_bytes(music)
+        info = await overlay.probe(source)
+        try:
+            await _seconds_of(track)
+        except SoundError as exc:
+            raise SoundError("the music file could not be read as audio (use .mp3, .wav or .m4a)") from exc
+        command = music_command(source, track, info.seconds, info.audio, volume, target)
+        code, _, err = await overlay.execute(command, config.SOUND_TIMEOUT_SECONDS)
+        if code != 0 or not target.exists():
+            raise SoundError(f"ffmpeg could not add the music: {err.decode(errors='replace').strip()[-300:]}")
+        return target.read_bytes(), info

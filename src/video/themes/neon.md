@@ -4,7 +4,8 @@ Rules
 - Objects are neonObject(geometry, color): a dark solid with glowing edges. Keep geometry low-poly (icosahedron detail 0-1, box, octahedron, torus with 4-6 radial and 16-24 tubular segments): every edge becomes a glowing tube, so a dense mesh is slow and noisy.
 - Palette: pink, cyan, purple, yellow with a dark background; at most two neon colours per scene plus white text.
 - Scene recipe: stars(), sun() near the horizon behind the subject, grid() on the floor updated every frame (floor.userData.update(t)), the hero object floating above it, text above.
-- Text: neonText(text, color) (white core with coloured glow). Short, large, high contrast.
+- Text: words on things go on signText, which glows here (a shop's name is its `sign`, its colour signTextColor); neonText(text, color) only for a title card the storyboard asks for. Short, large, high contrast.
+- With the ready-made pieces below the scene can be a night street of glowing shop fronts, with people outlined in light.
 - Pulse things to the beat with pulse(t, bpm) (0..1 spike): scale, glow, colour.
 - Keep the subject clear of the sun's centre so the text and the subject stay readable.
 

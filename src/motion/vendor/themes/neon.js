@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { createStage as baseStage, gradientTexture, rng, textMesh } from './common.js';
+import { kit } from './world.js';
 
 export * from './common.js';
+export { walkPath, followPose, aim, cameraPath, closing, drawFitted } from './world.js';
 
 export const COLORS = {
   pink: 0xff2bd6, cyan: 0x00f0ff, purple: 0x8b2bff, yellow: 0xffe600,
@@ -106,6 +108,93 @@ export function stars(count = 220, { seed = 1, spread = 120, height = 60 } = {})
 }
 
 export const pulse = (t, bpm = 120) => Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * t * (bpm / 60)), 4);
+
+// Every edge of a geometry as one glowing mesh of thin tubes (merged: one draw call per object,
+// so a whole street of neon outlines stays fast).
+const unitTube = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
+export function edgeGlow(geometry, color = 'cyan', radius = 0.03) {
+  const edges = new THREE.EdgesGeometry(geometry, 25).attributes.position;
+  const positions = [];
+  const indices = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const tubePos = unitTube.attributes.position;
+  const tubeIndex = unitTube.index.array;
+  for (let i = 0; i < edges.count; i += 2) {
+    const a = new THREE.Vector3().fromBufferAttribute(edges, i);
+    const b = new THREE.Vector3().fromBufferAttribute(edges, i + 1);
+    const length = a.distanceTo(b);
+    if (length < 1e-4) continue;
+    q.setFromUnitVectors(up, b.clone().sub(a).normalize());
+    m.compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(radius, length + radius * 2, radius));
+    const base = positions.length / 3;
+    const v = new THREE.Vector3();
+    for (let k = 0; k < tubePos.count; k++) {
+      v.fromBufferAttribute(tubePos, k).applyMatrix4(m);
+      positions.push(v.x, v.y, v.z);
+    }
+    for (const index of tubeIndex) indices.push(base + index);
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  merged.setIndex(indices);
+  return new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ color: hex(color), toneMapped: false }));
+}
+
+const EDGE = { wall: 'purple', trim: 'cyan', goods: 'pink', cloth: 'cyan', skin: 'pink', hair: 'pink', shoe: 'cyan', awning: 'pink', leaves: 'green', wood: 'orange', metal: 'cyan', sidewalk: 'purple' };
+const darkCache = new Map();
+
+export const style = {
+  name: 'neon',
+  shadows: false,
+  night: true,
+  rounded: false,
+  signGlow: 1,
+  palette: {
+    road: 0x0b0418, sidewalk: 0x170a2e, curb: 0x2b6bff, line: 0xffe600, ground: 0x07010f,
+    trim: 0x1a0d33, door: 0x120626, handle: 0xffe600, metal: 0x1a0d33,
+    shopWalls: [0x120826, 0x0e0a24, 0x160a2a, 0x0c0820],
+    signs: [0x07010f, 0x120020],
+    sign: 0x07010f, signText: '#ff2bd6', awnings: [0x1a0d33],
+    goods: [0xff2bd6, 0x00f0ff, 0xffe600, 0x2bff88, 0x8b2bff],
+    interior: 0x2a0b45, interiorFloor: 0x1a0830, lampLight: 0xff2bd6,
+    windowLit: '#ff8ae8', windowDark: '#1a1040',
+    leaves: 0x07010f, trunk: 0x07010f,
+    skin: 0x0b0418, shirt: 0x0b0418, pants: 0x0b0418, hair: 0x0b0418, shoes: 0x0b0418, eyes: '#00f0ff',
+  },
+  material(color, kind) {
+    if (kind === 'goods') return new THREE.MeshBasicMaterial({ color: hex(color), toneMapped: false });
+    const key = new THREE.Color(hex(color)).getHex();
+    if (!darkCache.has(key)) darkCache.set(key, new THREE.MeshBasicMaterial({ color: key }));
+    return darkCache.get(key);
+  },
+  facadeMaterial(map) { return new THREE.MeshBasicMaterial({ map, toneMapped: false }); },
+  roomMaterial(color) { return new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }); },
+  glass() { return new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.08, depthWrite: false }); },
+  signMaterial(map) { return new THREE.MeshBasicMaterial({ map, toneMapped: false }); },
+  finish(mesh, color, kind) {
+    if (kind === 'road' || kind === 'line') return mesh;
+    const p = mesh.geometry.parameters ?? {};
+    const big = Math.max(p.width ?? 0, p.height ?? 0, p.depth ?? 0) > 3;
+    mesh.add(edgeGlow(mesh.geometry, EDGE[kind] ?? 'cyan', big ? 0.04 : 0.02));
+    return mesh;
+  },
+  ground(w, d) {
+    const group = new THREE.Group();
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: this.palette.ground }));
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = -0.04;
+    group.add(plane);
+    const lines = new THREE.GridHelper(w, w / 4, hex('purple'), hex('purple'));
+    lines.position.y = -0.03;
+    group.add(lines);
+    return group;
+  },
+};
+
+const pieces = kit(style);
+export const { block, signText, iconSign, shopFront, building, tree, lampPost, street, shoppingStreet, person } = pieces;
 
 export function createStage(options = {}) {
   const stage = baseStage({

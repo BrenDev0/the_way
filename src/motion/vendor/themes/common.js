@@ -124,5 +124,23 @@ export function createStage({ background = 0x000000, fov = 45, position = [0, 0,
     const height = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * distance;
     return { width: height * camera.aspect, height };
   };
-  return { renderer, scene, camera, view, aspect, portrait: aspect < 1, render: () => renderer.render(scene, camera) };
+  // a plane over the whole picture, for fading to (or from) a colour: stage.fade(0..1, colour)
+  const veil = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false }),
+  );
+  veil.renderOrder = 2000;
+  veil.visible = false;
+  camera.add(veil);
+  const fade = (amount, color = 0x000000) => {
+    const distance = camera.near * 2;
+    const h = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * distance * 1.1;
+    veil.position.set(0, 0, -distance);
+    veil.scale.set(h * camera.aspect, h, 1);
+    veil.visible = amount > 0.001;
+    veil.material.opacity = Math.min(1, amount);
+    veil.material.color.set(color);
+  };
+  // themes with shadows move them to follow the action; elsewhere this does nothing
+  return { renderer, scene, camera, view, aspect, portrait: aspect < 1, fade, shadowsAt: () => {}, render: () => renderer.render(scene, camera) };
 }

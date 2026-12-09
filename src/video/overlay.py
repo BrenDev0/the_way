@@ -75,6 +75,13 @@ def _rotation(stream: dict[str, Any]) -> int:
     return int(float((stream.get("tags") or {}).get("rotate", 0) or 0))
 
 
+async def probe_bytes(data: bytes) -> VideoInfo:
+    with tempfile.TemporaryDirectory(prefix="video-probe-") as folder:
+        source = Path(folder) / "source"
+        source.write_bytes(data)
+        return await probe(source)
+
+
 async def probe(path: Path) -> VideoInfo:
     code, out, err = await execute(
         [config.FFPROBE, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
@@ -209,18 +216,27 @@ async def burn_text(data: bytes, cards: list[Card], style: Style) -> tuple[bytes
         return target.read_bytes(), info
 
 
-async def frame_sheet(data: bytes, count: int = 3, height: int = 512) -> tuple[bytes, VideoInfo]:
-    """A few frames of a clip side by side, as one JPEG, for the agent to look at what it made.
-    It cannot watch a clip: without this a sideways picture or a sign of garbled letters
-    goes out as finished."""
+async def frame_sheet(
+    data: bytes,
+    count: int = 3,
+    height: int = 512,
+    moments: Any = None,
+    label: Any = None,
+    columns: int | None = None,
+) -> tuple[bytes, VideoInfo]:
+    """A few frames of a clip, as one JPEG, for the agent to look at what it made. It cannot
+    watch a clip: without this a sideways picture or a sign of garbled letters goes out as
+    finished. `moments(seconds)` picks the seconds to show (by default `count` spread evenly),
+    `label(second)` writes a caption on each -- the storyboard shot it belongs to, say -- and
+    `columns` wraps them into rows."""
     with tempfile.TemporaryDirectory(prefix="video-frames-") as folder:
         root = Path(folder)
         source = root / "source"
         source.write_bytes(data)
         info = await probe(source)
         pictures = []
-        for index in range(count):
-            moment = info.seconds * (index + 0.5) / count
+        wanted = list(moments(info.seconds)) if moments else [info.seconds * (i + 0.5) / count for i in range(count)]
+        for index, moment in enumerate(wanted):
             shot = root / f"frame{index}.png"
             await execute(
                 [config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{moment:.3f}",
@@ -230,17 +246,39 @@ async def frame_sheet(data: bytes, count: int = 3, height: int = 512) -> tuple[b
             if shot.exists():
                 picture = Image.open(shot).convert("RGB")
                 picture.thumbnail((height * 4, height))
+                if label:
+                    _caption(picture, str(label(moment)))
                 pictures.append(picture)
         if not pictures:
             raise OverlayError("no frame could be taken from the clip")
         gap = 8
-        sheet = Image.new(
-            "RGB", (sum(p.width for p in pictures) + gap * (len(pictures) - 1), max(p.height for p in pictures)), "white"
-        )
-        left = 0
-        for picture in pictures:
-            sheet.paste(picture, (left, 0))
-            left += picture.width + gap
+        across = max(1, min(columns or len(pictures), len(pictures)))
+        rows = [pictures[i:i + across] for i in range(0, len(pictures), across)]
+        width = max(sum(p.width for p in row) + gap * (len(row) - 1) for row in rows)
+        tall = [max(p.height for p in row) for row in rows]
+        sheet = Image.new("RGB", (width, sum(tall) + gap * (len(rows) - 1)), "white")
+        top = 0
+        for row, row_height in zip(rows, tall, strict=True):
+            left = 0
+            for picture in row:
+                sheet.paste(picture, (left, top))
+                left += picture.width + gap
+            top += row_height + gap
         out = io.BytesIO()
         sheet.save(out, "JPEG", quality=80)
         return out.getvalue(), info
+
+
+def _caption(picture: Image.Image, text: str) -> None:
+    """A dark band across the top of a frame with its caption, so the agent knows which second
+    and which shot it is looking at."""
+    from PIL import ImageDraw, ImageFont
+
+    size = max(12, picture.height // 26)
+    try:
+        font = ImageFont.load_default(size=size)
+    except TypeError:  # an old Pillow has one fixed-size default font
+        font = ImageFont.load_default()
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((0, 0, picture.width, int(size * 1.6)), fill=(0, 0, 0))
+    draw.text((int(size * 0.4), int(size * 0.25)), text, fill=(255, 255, 255), font=font)

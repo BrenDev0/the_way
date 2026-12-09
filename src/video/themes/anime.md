@@ -1,10 +1,10 @@
-THEME anime ("Anime"): cel-shaded flat colours with thick ink outlines, saturated gradient sky, speed lines, white flash frames, camera shake and big impact text. Use it for energetic reveals, product hype, sports, gaming, "power-up" moments. It is the anime LOOK on shapes and text; there are no characters, so never promise one.
+THEME anime ("Anime"): cel-shaded flat colours with thick ink outlines, saturated gradient sky, speed lines, white flash frames, camera shake and big impact text. Use it for energetic reveals, product hype, sports, gaming, "power-up" moments. It is the anime LOOK: cel-shaded shapes, text and -- with the ready-made pieces below -- people (rounded, big eyes) in places such as a shopping street. The people are simple figures, not a known character: never name or imitate one.
 
 Rules
 - Build objects from simple geometry through hero(geometry, color) (toon shading plus outline). Use bold, saturated colours; keep shapes chunky and readable.
 - A moment of impact is the signature: at the beat call stage.flash(1 -> 0 over ~0.15 s), show speedLines for about a second, shake the camera with shakeOffset, and pop impactText with easeOutBack. Do not do it more than once every 2-3 s.
 - Hold still frames: anime holds a pose, then snaps. Prefer fast ease-outs and holds over constant smooth motion.
-- Text: impactText for shouts, textMesh with a dark stroke for titles. Keep words short and place text in front of the objects (larger z) so nothing hides it.
+- Text: words on things go on signText (a shop's name is its `sign`); impactText for a shout at a moment of impact, textMesh with a dark stroke for a title card the storyboard asks for. Keep words short.
 - stage.setSky(top, bottom) changes the sky gradient (CSS colours); keep it bright or deep and saturated.
 
 API (plus the shared one)

@@ -26,12 +26,35 @@ MP4 = b"\x00\x00\x00\x18ftypmp42 scene"
 SCENE = "<html><head></head><body><script type='module'>import * as THREE from 'three'</script></body></html>"
 
 
+BOARD = {
+    "approved_by_user": True, "title": "Cube", "kind": "code", "seconds": 5, "aspect_ratio": "16:9", "theme": None,
+    "look": "clean", "shots": [{"start_seconds": 0, "end_seconds": 5, "shows": "A cube spins", "camera": "still"}],
+}
+
+
+def board(**changes):
+    return json.dumps({**BOARD, **changes}).encode()
+
+
 class FakeFiles:
-    def __init__(self, existing=()):
+    def __init__(self, existing=(), stored=None):
         self.existing, self.written = set(existing), {}
+        # what can be read back: an approved storyboard for the usual call, unless a test says otherwise
+        self.stored = {"Campana/storyboard.json": board()} if stored is None else stored
 
     async def project(self, name):
         return SimpleNamespace(name=name)
+
+    async def source(self, project, path):
+        return project, path
+
+    async def read_bytes(self, project, path, limit=None):
+        key = f"{project.name}/{path}"
+        if key in self.stored:
+            return SimpleNamespace(name=path), self.stored[key]
+        if key in self.written:
+            return SimpleNamespace(name=path), self.written[key][0]
+        raise NotFoundError("no such file")
 
     async def entry(self, project, path):
         if f"{project.name}/{path}" in self.existing:
@@ -65,7 +88,7 @@ def tools(files, motion):
 
 @pytest.fixture
 def frames(monkeypatch):
-    async def sheet(data):
+    async def sheet(data, **_):
         out = io.BytesIO()
         Image.new("RGB", (30, 20), "white").save(out, "PNG")
         return out.getvalue(), overlay.VideoInfo(1280, 720, 5.0, False)
@@ -74,7 +97,10 @@ def frames(monkeypatch):
 
 
 def ask(**more):
-    return {"project": "Campana", "output_path": "intro", "summary": "A cube spins", "html": SCENE, "seconds": 5, **more}
+    return {
+        "project": "Campana", "output_path": "intro", "summary": "A cube spins", "html": SCENE, "seconds": 5,
+        "storyboard_path": "storyboard.json", **more,
+    }
 
 
 async def test_the_scene_is_rendered_saved_as_mp4_and_comes_back_with_frames(frames):
@@ -86,7 +112,7 @@ async def test_the_scene_is_rendered_saved_as_mp4_and_comes_back_with_frames(fra
     sent = motion.requests[0]
     assert (sent.width, sent.height, sent.fps, sent.seconds, sent.html) == (1280, 720, 30, 5, SCENE)
     assert result.text.startswith("Saved Campana/intro.mp4") and "INCOMPLETE" in result.text
-    assert len(result.images) == 1
+    assert "storyboard" in result.text and len(result.images) == 1
 
 
 @pytest.mark.parametrize(

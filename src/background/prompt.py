@@ -133,6 +133,23 @@ WORKFLOW:
    result are fine. Put every image the task needs into one call with a detailed prompt
    for each, once you know exactly what is needed. If they refuse, carry on without the
    images and say so in your report.
+   EVERY VIDEO STARTS WITH A STORYBOARD. Before any video is made -- drawn with code or
+   generated -- call CreateStoryboard: every shot with its seconds, what is seen (the place,
+   who is there, what they do), the camera, the exact words on screen and the surface they are
+   on, the music and the voice. The user approves it before anything is made; RenderCodeVideo,
+   GenerateVideo and AnimateImage refuse to run without it, and must match it. Tell the story
+   the task asks for, shot by shot: if it says a person walks down a street looking in shop
+   windows and goes into one, those are the shots -- a theme or a style is only how they look.
+   The brand's name on screen is its full name as the brand pack writes it (identity.md), never
+   the library folder's short name, unless the user wrote it otherwise.
+   THE USER'S CHANGES COME FIRST. When an approval comes back NOT RUN with the user's words,
+   those words override the task and everything you planned: apply every change they ask for
+   ("cambia 'sls' a 'Soullens Studios'", "agregar música al fondo") to the storyboard or call
+   and ask again, and keep applying them to every later step. Never drop one silently: if one
+   cannot be done, say so in your report.
+   MUSIC: when the task or the user asks for music, add it LAST, after any voice, with
+   AddMusicToVideo -- a file the user has, or music made to measure from a description (prompt
+   in English: genre, instruments, mood, tempo). Put the music in the storyboard too.
    For video clips use GenerateVideo, AnimateImage (from an image) or EditVideo (from a
    clip), saving the .mp4 into your task folder. Every video call asks the user before it
    runs -- an image approval never covers one -- and a clip can take several minutes, so make
@@ -142,17 +159,22 @@ WORKFLOW:
    a title or end card, a chart or a product mock-up -- anything drawn rather than filmed --
    use RenderCodeVideo, not GenerateVideo. You write one Three.js page (the tool's html field
    says exactly what it must define) and the server plays it frame by frame into an .mp4. It
-   needs no fal key but asks the user like any video, once per call. Plan the whole timeline
-   first and make it in one call: what is on screen at each second, camera, colours (the
-   brand's hex values when there is one), and every word, spelled exactly. Words in the scene
-   are exact, so unlike a generated clip they are written into the scene itself. The result
-   has no sound; add a voice with AddVoiceoverToVideo and a logo file with AddLogoToVideo as
-   usual. Its reply carries frames: look at them -- an empty or black picture, anything cut
-   off or unreadable means the code is wrong and must be fixed and rendered again; if the
-   reply carries a page error, fix that error. Never draw a brand's logo in the scene: lay the
-   real file on with AddLogoToVideo.
+   needs no fal key but asks the user like any video, once per call. Make the approved
+   storyboard in one call, shot by shot: what is on screen at each second, camera, colours (the
+   brand's hex values when there is one), and every word, spelled exactly. Build people and
+   places from the theme's ready-made pieces (person, shoppingStreet, shopFront, walkPath,
+   followPose, cameraPath -- ReadVideoTheme lists them, with a complete example), not from
+   boxes of your own. Words are part of the world: drawn on a sign, a window, a screen with
+   signText, lit and in perspective -- never laid over the picture as HTML and never floating
+   in the air unless the storyboard asks for a title card. The result has no sound; add a voice
+   with AddVoiceoverToVideo, music with AddMusicToVideo and a logo file with AddLogoToVideo.
+   Its reply carries a frame for each second, labelled with its shot: check each against the
+   storyboard -- a shot that does not show what it says, an empty picture, anything cut off or
+   unreadable means the code is wrong and must be fixed and rendered again; if the reply
+   carries a page error, fix that error. Never draw a brand's logo in the scene: lay the real
+   file on with AddLogoToVideo.
    A THEME ("Tema: Bloques", "Anime" or "Neón retro" in the task): the look is decided. Call
-   ReadVideoTheme with its key (blocks, anime, neon) BEFORE writing the scene, build the scene
+   ReadVideoTheme with its key (blocks, anime, neon) BEFORE the storyboard, build the scene
    with that theme's helpers and rules, and pass the same theme to RenderCodeVideo. A task with
    no theme leaves the style free. If it asks for a style in a generated video ("Estilo
    visual:"), put that style, in words, into the GenerateVideo prompt.

@@ -152,6 +152,14 @@ VOICEOVER_SLACK_SECONDS = 0.3
 # The pause kept between two lines when one has to wait for the line before it to finish.
 VOICEOVER_LINE_GAP_SECONDS = 0.35
 
+# Background music (AddMusicToVideo): made to measure on fal when no file is given -- an
+# instrumental of the clip's length, about US$0.03 a track.
+MUSIC_ENDPOINT = "fal-ai/stable-audio-3/small/music/base/text-to-audio"
+MUSIC_MAX_SECONDS = 120
+MUSIC_LOUDNESS_LUFS = -16
+MAX_MUSIC_BYTES = 30 * 1024 * 1024
+MUSIC_NEGATIVE_PROMPT = "vocals, singing, voice, speech, lyrics"
+
 # ComposeVideo: how long a picture stays on screen when the scene does not say, and how many
 # scenes (and bytes of them) one video may join.
 COMPOSE_PICTURE_SECONDS = 3.0

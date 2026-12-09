@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { createStage as baseStage, gradientTexture, rng, textMesh } from './common.js';
+import { kit } from './world.js';
 
 export * from './common.js';
+export { walkPath, followPose, aim, cameraPath, closing, drawFitted } from './world.js';
 
 export const COLORS = {
   red: 0xff3b4e, orange: 0xff9a1f, yellow: 0xffe03a, green: 0x35d07f, cyan: 0x2fd3ff,
@@ -109,6 +111,56 @@ export function speedLines(stage, { color = '#ffffff', count = 70, fps = 12, inn
   };
 }
 
+// The street pieces (world.js) drawn the anime way: flat toon colours with ink outlines, rounded
+// people with big eyes, bright flat signs.
+const toonCache = new Map();
+const cachedToon = (color) => {
+  const key = new THREE.Color(COLORS[color] ?? color).getHex();
+  if (!toonCache.has(key)) toonCache.set(key, toon(key));
+  return toonCache.get(key);
+};
+
+export const style = {
+  name: 'anime',
+  shadows: false,
+  night: false,
+  rounded: true,
+  signGlow: 0,
+  palette: {
+    road: 0x5b6b9a, sidewalk: 0xe8ecff, curb: 0xffffff, line: 0xffffff, ground: 0x9fe0a0,
+    trim: 0xffffff, door: 0x3a6bff, handle: 0xffe03a, metal: 0x14121c,
+    shopWalls: [0xffd6e7, 0xfff2b3, 0xc9f2ff, 0xd9ccff, 0xffe0c2, 0xc8ffd9],
+    signs: [0x14121c, 0xff3b4e, 0x3a6bff, 0x9b5cff],
+    sign: 0x14121c, signText: '#ffffff', awnings: [0xff6fb5, 0xff9a1f, 0x2fd3ff, 0x35d07f],
+    goods: [0xff3b4e, 0xffe03a, 0x2fd3ff, 0x35d07f, 0x9b5cff, 0xff9a1f],
+    interior: 0xfff3dc, interiorFloor: 0xf2c28b, lampLight: 0xfff0b8,
+    windowLit: '#fff3a8', windowDark: '#7fb2ff',
+    leaves: 0x35d07f, trunk: 0x8a5a3c,
+    skin: 0xffe0c8, shirt: 0x2fd3ff, pants: 0x3a3f73, hair: 0x2a2440, shoes: 0x14121c, eyes: '#14121c',
+  },
+  material(color) { return cachedToon(color); },
+  facadeMaterial(map) { return new THREE.MeshToonMaterial({ map, gradientMap: steps }); },
+  roomMaterial(color) { return new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }); },
+  glass() { return new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.25, depthWrite: false }); },
+  signMaterial(map) { return new THREE.MeshBasicMaterial({ map }); },
+  finish(mesh, color, kind) {
+    // big flat walls get a thin line, people and small things a bold one
+    const p = mesh.geometry.parameters ?? {};
+    const big = Math.max(p.width ?? 0, p.height ?? 0, p.depth ?? 0) > 3;
+    if (kind === 'road' || kind === 'line' || kind === 'sidewalk') return mesh;
+    return outlined(mesh, { width: big ? 0.035 : kind === 'skin' || kind === 'cloth' || kind === 'hair' || kind === 'shoe' ? 0.03 : 0.025 });
+  },
+  ground(w, d) {
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: this.palette.ground }));
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = -0.03;
+    return plane;
+  },
+};
+
+const pieces = kit(style);
+export const { block, signText, iconSign, shopFront, building, tree, lampPost, street, shoppingStreet, person } = pieces;
+
 export function createStage(options = {}) {
   const stage = baseStage({
     background: gradientTexture('#2b6bff', '#bfeaff'), position: [0, 1.5, 12], lookAt: [0, 1, 0], ...options,
@@ -130,5 +182,7 @@ export function createStage(options = {}) {
     overlay.material.opacity = Math.min(1, amount);
   };
   stage.setSky = (top, bottom) => { stage.scene.background = gradientTexture(top, bottom); };
+  stage.scene.fog = new THREE.Fog(0xbfeaff, 45, 110);
+  stage.shadowsAt = () => {};
   return stage;
 }

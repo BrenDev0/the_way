@@ -20,6 +20,11 @@ PROMPT = (
     "their language: The woman says in Spanish: \"...\" -- and nothing else is spoken."
 )
 OUTPUT_PATH = "Where to save it inside the project, ending in .mp4 -- for example 'campana/teaser.mp4'."
+STORYBOARD_PATH = (
+    "The storyboard this video follows: the path CreateStoryboard saved and the user approved, inside "
+    "the same project (e.g. 'storyboard.json' in your task folder). Without an approved one the call is "
+    "refused before anything is made."
+)
 SECONDS = (
     "Length in seconds. Seedance 2.0 and Kling 3.0 make 3-15, Seedance 2.5 and Kling 4.0 up "
     "to 30; longer costs more. Leave it out for the model's default."
@@ -48,6 +53,11 @@ class GenerateVideo(BaseModel):
     project: str = Field(description=PROJECT)
     prompt: str = Field(description=PROMPT)
     output_path: str = Field(description=OUTPUT_PATH)
+    storyboard_path: str = Field(description=STORYBOARD_PATH)
+    shots: list[int] = Field(
+        min_length=1, max_length=12,
+        description="Which shots of the storyboard this clip makes, by number from 1, e.g. [1] or [2, 3].",
+    )
     seconds: int | None = Field(default=None, ge=3, le=30, description=SECONDS)
     aspect_ratio: AspectRatio = Field(
         default="16:9",
@@ -75,6 +85,11 @@ class AnimateImage(BaseModel):
     )
     prompt: str = Field(description=PROMPT)
     output_path: str = Field(description=OUTPUT_PATH)
+    storyboard_path: str = Field(description=STORYBOARD_PATH)
+    shots: list[int] = Field(
+        min_length=1, max_length=12,
+        description="Which shots of the storyboard this clip makes, by number from 1, e.g. [1] or [2, 3].",
+    )
     end_image_path: str | None = Field(
         default=None,
         description="Optional image the clip should end on, for a transition between two frames.",
@@ -353,9 +368,11 @@ SCENE_CONTRACT = (
     "works). Create the WebGLRenderer with {antialias: true, preserveDrawingBuffer: true}, size it "
     "to innerWidth x innerHeight and append its canvas to a body with margin 0 and overflow hidden. "
     "There is NO network and no files: no fonts, images or models from a URL (small images may be "
-    "data: URIs; text is drawn with system sans-serif, as a canvas texture or an HTML element over "
-    "the canvas -- both appear in the video, with the exact spelling you give them). Anything that "
-    "loads asynchronously goes in a promise assigned to window.sceneReady."
+    "data: URIs). Text is drawn INTO the 3D scene as a canvas texture on a surface -- with a theme, "
+    "signText() on a sign, a shop window or a screen, so it is lit, seen in perspective and hidden "
+    "behind what stands in front of it, like everything else in the world. Never lay text over the "
+    "canvas as an HTML element, and never leave a word floating in the air unless the storyboard asks "
+    "for a title card. Anything that loads asynchronously goes in a promise assigned to window.sceneReady."
 )
 
 
@@ -365,18 +382,21 @@ class RenderCodeVideo(BaseModel):
     and product mock-ups -- anything drawn, never filmed. For footage of people and real places
     use GenerateVideo instead.
 
-    The user approves every call, and the video has no sound: add a voice with AddVoiceoverToVideo.
-    Text inside the scene is exact, unlike a generated clip. The reply carries frames from the
-    video: look at them before you use it -- if the picture is empty, black, cut off or its text
-    is unreadable, fix the code and call again (the user approves each new call). If the scene
-    throws, the reply carries the error."""
+    It follows the storyboard the user approved (CreateStoryboard), shot by shot: same length,
+    shape and theme, the same things seen in each shot, the same words in the same places. The
+    user approves every call, and the video has no sound: add a voice with AddVoiceoverToVideo
+    and music with AddMusicToVideo. Text inside the scene is exact, unlike a generated clip. The
+    reply carries one frame per second, each labelled with its shot: check every one against the
+    storyboard before you use it. If the scene throws, the reply carries the error."""
 
     project: str = Field(description=PROJECT)
     output_path: str = Field(description=OUTPUT_PATH)
+    storyboard_path: str = Field(description=STORYBOARD_PATH)
     summary: str = Field(
         max_length=800,
-        description="What the video shows, second by second in plain words, in the user's language. "
-        "The user reads this to approve the call; do not put code in it.",
+        description="What the video shows, shot by shot as in the storyboard, in the user's language -- and, "
+        "when retrying, what changed from the last attempt and why. The user reads this to approve the call; "
+        "do not put code in it.",
     )
     html: str = Field(description=SCENE_CONTRACT)
     seconds: float = Field(gt=0, le=30, description="Length of the video; at most 30.")
@@ -392,6 +412,127 @@ class RenderCodeVideo(BaseModel):
         description="The visual theme when the task names one: then call ReadVideoTheme first, and the page can "
         "`import { ... } from 'theme'` for that theme's helpers. Leave out for a free style; the page then "
         "has no 'theme' import.",
+    )
+    overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
+
+
+class Shot(BaseModel):
+    """One shot of the storyboard: what is seen from one second to another."""
+
+    start_seconds: float = Field(ge=0, description="When the shot starts; the first starts at 0.")
+    end_seconds: float = Field(gt=0, description="When it ends: the next shot starts exactly here.")
+    shows: str = Field(
+        min_length=1, max_length=600,
+        description="What is on screen, concretely, in the user's language: the place, who is there, what they do "
+        "and what changes during the shot -- e.g. 'A woman walks down a street of shops, looking at the shop "
+        "windows as she passes them.'",
+    )
+    camera: str = Field(
+        min_length=1, max_length=200,
+        description="The camera, in plain words: 'follows her from behind at shoulder height', 'slow push in on "
+        "the shop front', 'goes through the door after her'.",
+    )
+    on_screen_text: list[str] = Field(
+        default_factory=list, max_length=6,
+        description="Every word seen in this shot, exactly as spelled, each with WHERE it is: 'On the sign "
+        "above the shop door: Soullens Studios'. Words belong on things in the scene (signs, windows, screens); "
+        "a floating title only when the task asks for one. Empty when nothing is written.",
+    )
+    sound: str | None = Field(
+        default=None, max_length=300,
+        description="What is heard in this shot when it matters: a voice line, a music change, a sound.",
+    )
+    pieces: list[str] = Field(
+        default_factory=list, max_length=12,
+        description="For a code video: the ready-made pieces of the theme this shot is built from, by name "
+        "(person, street, shopFront, door, followCamera...) as ReadVideoTheme lists them.",
+    )
+
+
+class CreateStoryboard(BaseModel):
+    """Plan a video shot by shot and have the user approve the plan BEFORE any video is made --
+    code-drawn (RenderCodeVideo) or generated (GenerateVideo, AnimateImage). Those tools refuse to
+    run without an approved storyboard that matches them, so this is always the first video step.
+
+    The user reads it as a storyboard: every shot with its seconds, what is seen, the camera, the
+    exact words on screen and where they are, the brand name as shown, the music and the voice.
+    Changes they ask for come back to you: apply every one and call again with adjustment_reason.
+    Once approved it is saved at `path`; make the video to match it exactly, shot by shot."""
+
+    project: str = Field(description=PROJECT)
+    path: str = Field(
+        default="storyboard.json",
+        description="Where to save it inside the project, ending in .json -- in your task folder, e.g. "
+        "'.the_way/tasks/<task>/storyboard.json' or simply where the task's files go.",
+    )
+    title: str = Field(min_length=1, max_length=120, description="A short name for the video.")
+    kind: Literal["code", "generated"] = Field(
+        description="code: drawn with code by RenderCodeVideo (animated, 3D, motion graphics, a theme). "
+        "generated: clips from a video model (GenerateVideo, AnimateImage)."
+    )
+    seconds: float = Field(gt=0, le=120, description="The whole video's length: the last shot ends here.")
+    aspect_ratio: Literal["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"] = Field(description="The video's shape.")
+    theme: Literal["blocks", "anime", "neon"] | None = Field(
+        default=None, description="For a code video in a theme: the theme it is drawn in."
+    )
+    brand_name: str | None = Field(
+        default=None, max_length=120,
+        description="The brand's name EXACTLY as it must be read on screen (its full name from the brand pack, e.g. "
+        "'Soullens Studios', never a folder name or an abbreviation unless the user wrote it so).",
+    )
+    look: str = Field(
+        min_length=1, max_length=600,
+        description="The look in words: style, palette (the brand's hex colours when there is a brand), light, mood.",
+    )
+    music: str | None = Field(
+        default=None, max_length=300,
+        description="The background music in words (genre, mood, tempo -- e.g. 'upbeat lo-fi, light drums, 100 bpm'), "
+        "or leave it out for none. Laid on afterwards with AddMusicToVideo.",
+    )
+    voiceover: list[str] = Field(
+        default_factory=list, max_length=12,
+        description="The exact lines of a voiceover, in order, when there is one. Empty for none.",
+    )
+    shots: list[Shot] = Field(
+        min_length=1, max_length=12,
+        description="The shots in order, back to back: the first starts at 0, each starts where the one before "
+        "ends, and the last ends at `seconds`.",
+    )
+    adjustment_reason: str | None = Field(
+        default=None, max_length=600,
+        description="Only when calling again after the user asked for changes: what you changed, in their language. "
+        "Shown to them above the storyboard.",
+    )
+
+
+class AddMusicToVideo(BaseModel):
+    """Lay background music under a video clip in a project and save a new .mp4. The music is
+    either a file the user has (music_path: an .mp3, .wav or .m4a in a project or the brand's
+    library) or made to measure from a description (prompt) by a music model on fal -- an
+    instrumental of the clip's length, about US$0.03. If the clip already has a voice the music
+    is kept under it and dips while anyone speaks; otherwise it plays at a normal level. It fades
+    in and out with the clip. Do this LAST, after any voiceover. The picture is not touched.
+    The user approves every call."""
+
+    project: str = Field(description=PROJECT)
+    video_path: str = Field(description="The clip (.mp4 or .mov), in that project or as project:<name>/<path>.")
+    prompt: str | None = Field(
+        default=None, max_length=500,
+        description="The music to make, in English: genre, instruments, mood, tempo -- e.g. 'cheerful acoustic "
+        "pop instrumental, ukulele and claps, 110 bpm'. No artist or song names. Leave out when music_path is given.",
+    )
+    music_path: str | None = Field(
+        default=None,
+        description="A music file to use instead of making one, in that project or as project:<name>/<path>.",
+    )
+    output_path: str | None = Field(
+        default=None,
+        description="Where to save it in this project, ending in .mp4, as a plain path. Defaults to the clip's name "
+        "with '-con-musica' added, beside it.",
+    )
+    volume: float = Field(
+        default=0.35, ge=0.05, le=1,
+        description="The music's level under a voice (1 is as loud as the voice); ignored when the clip has no voice.",
     )
     overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
 

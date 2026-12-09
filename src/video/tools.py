@@ -9,7 +9,9 @@ key, as jobs on fal's queue: submitted, polled until done, then downloaded.
 import asyncio
 import base64
 import io
+import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -30,13 +32,15 @@ from src.motion_client.client import MotionUnavailable
 from src.projects import html_images
 from src.projects.domain import ProjectFile
 
-from . import compose, config, overlay, sound, speech, themes
+from . import compose, config, music, overlay, sound, speech, storyboard, themes
 from .tool_schemas import (
     AddLogoToVideo,
+    AddMusicToVideo,
     AddTextToVideo,
     AddVoiceoverToVideo,
     AnimateImage,
     ComposeVideo,
+    CreateStoryboard,
     EditVideo,
     GenerateVideo,
     LipSyncVideo,
@@ -53,6 +57,7 @@ NAMES = (GenerateVideo.__name__, AnimateImage.__name__, EditVideo.__name__, LipS
 LOCAL_NAMES = (
     AddTextToVideo.__name__, AddLogoToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__,
     ComposeVideo.__name__, RenderCodeVideo.__name__, ReadVideoTheme.__name__,
+    CreateStoryboard.__name__, AddMusicToVideo.__name__,
 )
 
 NO_KEY = (
@@ -188,13 +193,61 @@ def _checklist(info: overlay.VideoInfo, shape: str | None) -> str:
 
 
 SCENE_CHECKLIST = (
-    "Frames from its start, middle and end are attached. Look at them before you use the video: "
-    "(1) the picture is not empty or black -- the scene is in view, lit, and fills the frame as intended; "
-    "(2) nothing is cut off by the edges and no text overlaps other text or the subject; "
-    "(3) every word is spelled exactly as asked and readable against its background. If any of these "
-    "fails, fix the code and make it again -- the user approves each new video -- or report the task "
-    "INCOMPLETE and say what was wrong."
+    "One frame per second is attached, each captioned with its second and the storyboard shot it "
+    "belongs to. Check EVERY frame against that shot of the approved storyboard before you use the video: "
+    "(1) what the shot says is seen IS seen -- the place, each character, what they do (a person who must "
+    "walk is visible and walking, a door they must go through is gone through), and nothing else stands in "
+    "for it; (2) the camera does what the shot says; (3) the picture is not empty, black or mostly sky or "
+    "floor, the subject is in view and not cut off by the edges; (4) every word is on the surface the "
+    "storyboard puts it on (a sign, a window), spelled exactly, readable at that size, and not floating in "
+    "the air unless the storyboard asks for a title. Write down, shot by shot, what you see against what "
+    "the storyboard says. If any shot fails, fix the code and make it again (say in the summary what you "
+    "fixed -- the user approves each new video), or report the task INCOMPLETE and say what was wrong."
 )
+
+NO_STORYBOARD = (
+    "there is no approved storyboard at '{path}' in {project} ({why}). Every video starts with a "
+    "storyboard: call CreateStoryboard with the shots, the user approves it, then make the video with "
+    "storyboard_path set to the path it saved."
+)
+
+
+async def approved_storyboard(files: Any, project: str, path: str) -> dict[str, Any] | str:
+    """The storyboard the user approved for this video, or what to tell the agent instead."""
+    if not path:
+        return NO_STORYBOARD.format(path="", project=project, why="no storyboard_path was given")
+    try:
+        target = await files.project(project)
+        source, inner = await files.source(target, path)
+        _, data = await files.read_bytes(source, inner, limit=1024 * 1024)
+    except (NotFoundError, ValidationError) as exc:
+        return NO_STORYBOARD.format(path=path, project=project, why=getattr(exc, "message", str(exc)))
+    board = storyboard.read(data)
+    if isinstance(board, str):
+        return NO_STORYBOARD.format(path=path, project=project, why=board)
+    return board
+
+
+def _per_second(seconds: float) -> list[float]:
+    """One moment in each second of a clip, at most 12, so every shot is seen."""
+    count = max(1, min(12, int(round(seconds))))
+    return [seconds * (index + 0.5) / count for index in range(count)]
+
+
+async def look_scene(made: bytes, said: str, board: dict[str, Any] | None) -> str | ToolOutput:
+    """A code video's report with a frame per second, each labelled with its storyboard shot."""
+    def label(second: float) -> str:
+        return f"{second:.1f}s · toma {storyboard.at_second(board, second)}" if board else f"{second:.1f}s"
+
+    try:
+        sheet, _info = await overlay.frame_sheet(made, height=360, moments=_per_second, label=label, columns=5)
+    except Exception as exc:  # noqa: BLE001 -- the video is saved; the frames are a check on it
+        logger.warning("No frames could be taken from a scene video: %s", exc)
+        return f"{said}. No frames could be taken to check it ({exc}); say so in the report."
+    return ToolOutput(
+        text=f"{said}. {SCENE_CHECKLIST}",
+        images=(ToolImage(base64.b64encode(sheet).decode("ascii"), "image/jpeg"),),
+    )
 
 
 async def look(made: bytes, said: str, shape: str | None, checklist: str | None = None) -> str | ToolOutput:
@@ -210,6 +263,23 @@ async def look(made: bytes, said: str, shape: str | None, checklist: str | None 
     )
 
 
+# Words laid over the canvas as a page element look pasted on: no light, no perspective, never
+# hidden by what passes in front. They belong in the scene, on the things that carry them.
+_HTML_TEXT = re.compile(r"<(h[1-6]|p|span|div|label)\b[^>]*>\s*[^<\s][^<]*</\1>", re.IGNORECASE)
+_SCRIPT_TEXT = re.compile(r"\.(textContent|innerText|innerHTML)\s*=(?!=)(?!\s*(?:''|\"\"|``))")
+
+
+def _overlaid_text(html: str) -> str | None:
+    body = re.sub(r"<script\b.*?</script>", "", html, flags=re.IGNORECASE | re.DOTALL)
+    if _HTML_TEXT.search(body) or _SCRIPT_TEXT.search(html):
+        return (
+            "the page lays text over the canvas as HTML elements. Words are drawn INTO the scene: with a "
+            "theme, signText() on a sign, window or screen (or textMesh for a title card the storyboard "
+            "asks for). Remove the HTML text and call again."
+        )
+    return None
+
+
 def _label(model: str) -> str:
     return f"{config.MODELS_BY_KEY[model].label} ({model})"
 
@@ -218,12 +288,19 @@ def _describe_generate(project: str, output_path: str, model: str = config.DEFAU
     return f"generar un video en {project}: {_mp4(output_path)}"
 
 
+def _following(storyboard_path: str = "", shots: list[int] | None = None, **_: Any) -> str:
+    if not storyboard_path:
+        return ""
+    taken = f", tomas {', '.join(str(s) for s in shots)}" if shots else ""
+    return f"\nSigue el guion aprobado: {storyboard_path}{taken}"
+
+
 def _preview_generate(
     project: str, prompt: str, output_path: str, seconds: int | None = None,
-    aspect_ratio: str = "16:9", **_: Any,
+    aspect_ratio: str = "16:9", **rest: Any,
 ) -> str:
     length = f"{seconds} s" if seconds else "duración por defecto"
-    return f"{_mp4(output_path)} -- {length}, {aspect_ratio}\n\n{prompt}"
+    return f"{_mp4(output_path)} -- {length}, {aspect_ratio}{_following(**rest)}\n\n{prompt}"
 
 
 SCENE_SIZES = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
@@ -249,7 +326,10 @@ def _preview_scene(
     resolution: str = "720p", fps: int = 30, theme: str | None = None, **_: Any,
 ) -> str:
     styled = f", tema {THEME_LABELS.get(theme or "", theme)}" if theme else ""
-    return f"{_mp4(output_path)} -- {seconds:g} s, {aspect_ratio}, {resolution}, {fps} fps{styled}, sin sonido\n\n{summary}"
+    return (
+        f"{_mp4(output_path)} -- {seconds:g} s, {aspect_ratio}, {resolution}, {fps} fps{styled}, sin sonido "
+        f"(la música y la voz van después){_following(**_)}\n\n{summary}"
+    )
 
 
 def _describe_animate(project: str, image_path: str, output_path: str, **_: Any) -> str:
@@ -258,11 +338,11 @@ def _describe_animate(project: str, image_path: str, output_path: str, **_: Any)
 
 def _preview_animate(
     project: str, image_path: str, prompt: str, output_path: str,
-    end_image_path: str | None = None, seconds: int | None = None, **_: Any,
+    end_image_path: str | None = None, seconds: int | None = None, **rest: Any,
 ) -> str:
     frames = f"Desde: {image_path}" + (f"\nTermina en: {end_image_path}" if end_image_path else "")
     length = f"{seconds} s" if seconds else "duración por defecto"
-    return f"{frames}\nHasta: {_mp4(output_path)} -- {length}\n\n{prompt}"
+    return f"{frames}\nHasta: {_mp4(output_path)} -- {length}{_following(**rest)}\n\n{prompt}"
 
 
 def _describe_edit(project: str, video_path: str, output_path: str, **_: Any) -> str:
@@ -298,6 +378,24 @@ def _preview_edit(
 ) -> str:
     references = f"\nReferencias: {', '.join(reference_image_paths)}" if reference_image_paths else ""
     return f"Desde: {video_path}{references}\nHasta: {_mp4(output_path)}\n\n{prompt}"
+
+
+def _describe_music(project: str, video_path: str, **_: Any) -> str:
+    return f"poner música de fondo en {video_path} en {project}"
+
+
+def _preview_music(
+    video_path: str, prompt: str | None = None, music_path: str | None = None,
+    volume: float = 0.35, **_: Any,
+) -> str:
+    source = (
+        f"Archivo de música: {music_path}" if music_path
+        else f"Música hecha a medida (instrumental, unos US$0,03):\n{prompt}"
+    )
+    return (
+        f"Sobre: {video_path}\n{source}\n\nSe ajusta al largo del clip, con entrada y salida suaves. Si el clip "
+        f"tiene voz, la música queda debajo (nivel {volume:g}) y baja cuando alguien habla."
+    )
 
 
 def _lines(lines: list[Any]) -> list[dict[str, Any]]:
@@ -504,10 +602,22 @@ def build(context: ToolContext) -> dict[str, Tool]:
         saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
         return await look(made, f"Made with {_label(model)}: saved {target.name}/{path} ({saved.size_bytes:,} bytes)", shape)
 
+    async def follows_storyboard(
+        project: str, storyboard_path: str = "", shots: list[int] | None = None,
+        aspect_ratio: str | None = None, **_: Any,
+    ) -> str | None:
+        """Checked before the user is asked: a generated clip is one of an approved storyboard's shots."""
+        board = await approved_storyboard(files, project, storyboard_path)
+        if isinstance(board, str):
+            return board
+        return storyboard.mismatch_generated(board, aspect_ratio, list(shots or []))
+
     async def generate_video(
         project: str,
         prompt: str,
         output_path: str,
+        storyboard_path: str = "",
+        shots: list[int] | None = None,
         seconds: int | None = None,
         aspect_ratio: str = "16:9",
         model: str = config.DEFAULT_MODEL,
@@ -528,6 +638,8 @@ def build(context: ToolContext) -> dict[str, Tool]:
         image_path: str,
         prompt: str,
         output_path: str,
+        storyboard_path: str = "",
+        shots: list[int] | None = None,
         end_image_path: str | None = None,
         seconds: int | None = None,
         model: str = config.DEFAULT_MODEL,
@@ -636,6 +748,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
             choices={"model": config.TEXT_MODELS},
             describe=_describe_generate,
             preview=_preview_generate,
+            check=follows_storyboard,
         ),
         AnimateImage.__name__: Tool(
             schema=AnimateImage,
@@ -645,6 +758,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
             choices={"model": config.IMAGE_MODELS},
             describe=_describe_animate,
             preview=_preview_animate,
+            check=follows_storyboard,
         ),
         EditVideo.__name__: Tool(
             schema=EditVideo,
@@ -670,6 +784,7 @@ def build(context: ToolContext) -> dict[str, Tool]:
 def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
     files = context.files
     credential = context.credentials.get(str(Provider.OPENAI))
+    fal = context.credentials.get(str(Provider.FAL))
     motion = motion or motion_client.from_settings()
 
     async def destination(
@@ -841,18 +956,33 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             aspect_ratio,
         )
 
+    async def scene_follows_storyboard(
+        project: str, storyboard_path: str = "", seconds: float = 0, aspect_ratio: str = "16:9",
+        theme: str | None = None, html: str = "", **_: Any,
+    ) -> str | None:
+        """Checked before the user is asked: the scene is the approved storyboard's, and its words
+        are drawn into the world rather than laid over it."""
+        board = await approved_storyboard(files, project, storyboard_path)
+        if isinstance(board, str):
+            return board
+        if wrong := storyboard.mismatch_code(board, float(seconds), aspect_ratio, theme):
+            return wrong
+        return _overlaid_text(html)
+
     async def render_code_video(
         project: str,
         output_path: str,
         summary: str,
         html: str,
         seconds: float,
+        storyboard_path: str = "",
         aspect_ratio: str = "16:9",
         resolution: str = "720p",
         fps: int = 30,
         theme: str | None = None,
         overwrite: bool = False,
     ) -> str | ToolOutput:
+        board = await approved_storyboard(files, project, storyboard_path)
         target = await files.project(project)
         wanted = output_path
         if ref := html_images.project_ref(wanted):
@@ -880,12 +1010,74 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             logger.warning("A scene could not be rendered for %s/%s: %s", target.name, path, exc)
             return f"The scene could not be rendered: {exc}. Fix the code and call again."
         saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
-        return await look(
+        return await look_scene(
             made,
             f"Saved {target.name}/{path}: {width}x{height}, {seconds:g}s at {fps} fps, no sound, {saved.size_bytes:,} bytes",
-            None,
-            SCENE_CHECKLIST,
+            board if isinstance(board, dict) else None,
         )
+
+    async def create_storyboard(**args: Any) -> str:
+        """Runs once the user has approved the storyboard: it is saved for the video tools to follow."""
+        board = storyboard.parse(args)
+        if isinstance(board, str):
+            return board
+        target = await files.project(board.project)
+        path = board.path.strip().strip("/")
+        if ref := html_images.project_ref(path):
+            path = ref[1]
+        document = json.dumps(storyboard.document(args), ensure_ascii=False, indent=2).encode("utf-8")
+        await files.write(target, path, document, overwrite=True, content_type="application/json")
+        readable = str(PurePosixPath(path).with_suffix(".md"))
+        await files.write(target, readable, storyboard.markdown(args).encode("utf-8"), overwrite=True, content_type="text/markdown")
+        return (
+            f"The user APPROVED the storyboard; saved {target.name}/{path} (and {readable} for people to read). "
+            f"Make the video exactly as it says, shot by shot, with storyboard_path='{path}'. Anything you change "
+            "from it needs a new storyboard approved first."
+        )
+
+    async def add_music_to_video(
+        project: str,
+        video_path: str,
+        prompt: str | None = None,
+        music_path: str | None = None,
+        output_path: str | None = None,
+        volume: float = 0.35,
+        overwrite: bool = False,
+    ) -> str:
+        placed = await destination(project, video_path, output_path, "-con-musica", overwrite)
+        if isinstance(placed, str):
+            return placed
+        target, path, clip = placed
+        try:
+            if music_path:
+                source, inner = await files.source(target, music_path)
+                _, track = await files.read_bytes(source, inner, limit=config.MAX_MUSIC_BYTES)
+                made_by = f"the file {music_path}"
+            else:
+                info = await overlay.probe_bytes(clip)
+                track = await music.make(fal.secret, str(prompt), info.seconds, context.should_stop)  # type: ignore[union-attr]
+                made_by = "music made to measure"
+                # the track is kept beside the video, so it can be reused or swapped
+                await files.write(
+                    target, str(PurePosixPath(path).with_suffix(".mp3")), track, overwrite=True, content_type="audio/mpeg"
+                )
+            made, info = await sound.lay_music(clip, track, volume)
+        except (music.MusicError, overlay.OverlayError, ValueError) as exc:
+            logger.warning("Could not add music to %s/%s: %s", target.name, path, exc)
+            return f"Could not add the music: {exc}"
+        saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+        under = "under the clip's voice, dipping while it speaks" if info.audio else "on its own"
+        return f"Saved {target.name}/{path}: {made_by}, {under}, {info.seconds:.1f}s, {saved.size_bytes:,} bytes"
+
+    def music_problems(prompt: str | None = None, music_path: str | None = None, **_: Any) -> str | None:
+        if bool(prompt and prompt.strip()) == bool(music_path):
+            return "give either prompt (music made to measure) or music_path (a file to use), exactly one of them."
+        if not music_path and fal is None:
+            return (
+                "making music needs a fal key, and none has been set up for this organization. Use a music file "
+                "the user has (music_path), or tell them Xplorers sets keys up."
+            )
+        return None
 
     async def read_video_theme(theme: str) -> str:
         if theme not in themes.KEYS:
@@ -970,6 +1162,24 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         return notice + _preview_voiceover(**args)
 
     tools = {
+        CreateStoryboard.__name__: Tool(
+            schema=CreateStoryboard,
+            handler=create_storyboard,
+            requires_approval=True,
+            always_ask=True,
+            describe=storyboard.describe,
+            preview=storyboard.preview,
+            check=lambda **args: storyboard.problems(args),
+        ),
+        AddMusicToVideo.__name__: Tool(
+            schema=AddMusicToVideo,
+            handler=add_music_to_video,
+            requires_approval=True,
+            always_ask=True,
+            describe=_describe_music,
+            preview=_preview_music,
+            check=music_problems,
+        ),
         AddTextToVideo.__name__: Tool(schema=AddTextToVideo, handler=add_text_to_video),
         AddLogoToVideo.__name__: Tool(schema=AddLogoToVideo, handler=add_logo_to_video),
         RemoveVideoAudio.__name__: Tool(schema=RemoveVideoAudio, handler=remove_video_audio),
@@ -984,6 +1194,7 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             always_ask=True,
             describe=_describe_scene,
             preview=_preview_scene,
+            check=scene_follows_storyboard,
         )
     if credential is not None:
         tools[AddVoiceoverToVideo.__name__] = Tool(

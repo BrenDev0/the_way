@@ -12,9 +12,16 @@ DENIED = (
     "do and ask how they would like to proceed."
 )
 
+# What the user typed in the approval box. It is never dropped, whichever button they
+# pressed: it usually asks for changes ("add music", "write the full name") and sometimes
+# for something else altogether. The model works out which and acts on it.
 REDIRECTED = (
-    "The user denied this tool call and gave this instruction instead: {feedback}\n"
-    "Do not retry the original call. Follow their instruction."
+    "NOT RUN -- the user did not let this call run as it was and wrote: {feedback}\n"
+    "Nothing was made or spent. Do exactly what they wrote. If it asks for changes, apply EVERY "
+    "one of them to this call (and to anything you planned or wrote before it that it touches) "
+    "and make the call again: the user sees and approves the new one. If it asks for something "
+    "else instead, do that and do not repeat this call. If a change cannot be done with your "
+    "tools, say so plainly in your report rather than leaving it out silently."
 )
 
 UNKNOWN_TOOL = "No tool named {name} is available to you. Do not call it again."
@@ -57,6 +64,10 @@ class Tool:
     # Arguments the person approving may set themselves, and the values allowed for each --
     # which model draws an image, say. Their pick replaces what the model asked for.
     choices: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # Looks at the call's arguments BEFORE the user is asked (it may be async): a message
+    # back means the call is refused with it, unasked, so nobody approves a call that cannot
+    # work -- a video with no approved storyboard, a timeline with gaps. None lets it through.
+    check: Callable[..., Any] | None = None
 
     @property
     def name(self) -> str:
@@ -105,8 +116,14 @@ class Decision:
     # What the approver picked among the tool's choices.
     args: Mapping[str, str] = field(default_factory=dict)
 
+    @property
+    def wants_changes(self) -> bool:
+        """Approved, but with words to act on first: the call is sent back, not run."""
+        return self.approved and bool(self.feedback.strip())
+
     def rejection_text(self) -> str:
-        return REDIRECTED.format(feedback=self.feedback) if self.feedback else DENIED
+        feedback = self.feedback.strip()
+        return REDIRECTED.format(feedback=feedback) if feedback else DENIED
 
 
 @dataclass(frozen=True)

@@ -80,10 +80,16 @@ class Executor:
         decisions: Mapping[str, Decision] | None = None,
     ) -> tuple[ToolResult, ...]:
         decided = dict(decisions or {})
+        # a call that cannot work is sent back before anyone is asked about it
+        refused = {
+            call.id: message
+            for call in calls
+            if call.id not in decided and (message := await self._refusal(call))
+        }
         undecided = [
             call
             for call in calls
-            if self.needs_client(call) and call.id not in decided
+            if self.needs_client(call) and call.id not in decided and call.id not in refused
         ]
 
         if undecided:
@@ -92,9 +98,28 @@ class Executor:
                 decided[call.id] = decision
 
         results = await asyncio.gather(
-            *(self._run(call, decided.get(call.id)) for call in calls)
+            *(
+                _refused(call, refused[call.id]) if call.id in refused else self._run(call, decided.get(call.id))
+                for call in calls
+            )
         )
         return tuple(results)
+
+    async def _refusal(self, call: ToolCall) -> str | None:
+        tool = self._tools.get(call.name)
+        if tool is None or tool.check is None:
+            return None
+        try:
+            outcome = tool.check(**call.args)
+            if inspect.isawaitable(outcome):
+                outcome = await outcome
+        except TypeError as exc:
+            # missing or unknown arguments: the handler would fail the same way
+            return truncate(_describe(exc), self._max_error_chars)
+        except Exception as exc:  # noqa: BLE001 -- a broken check must not block the call
+            logger.warning("The check of %s failed: %s", call.name, _describe(exc), exc_info=True)
+            return None
+        return str(outcome) if outcome else None
 
     def _client_request(self, call: ToolCall) -> ClientRequest:
         tool = self._tools[call.name]
@@ -117,7 +142,12 @@ class Executor:
                 failed=True,
             )
 
-        if decision is not None and not decision.approved:
+        # An approval that carries words is a request for changes: running the call as it
+        # stands would ignore them, so it goes back to the model with them instead. (A desktop
+        # call the client already ran comes with its output, and is reported as it ran.)
+        if decision is not None and (
+            not decision.approved or (decision.wants_changes and decision.output is None)
+        ):
             return ToolResult(tool_call_id=call.id, content=decision.rejection_text())
 
         if tool.location is ToolLocation.DESKTOP:
@@ -177,6 +207,10 @@ class Executor:
         return ToolResult(
             tool_call_id=call.id, content=truncate(str(output), self._max_output_chars)
         )
+
+
+async def _refused(call: ToolCall, message: str) -> ToolResult:
+    return ToolResult(tool_call_id=call.id, content=f"NOT RUN, nothing was asked or made: {message}", failed=True)
 
 
 def _describe(exc: Exception) -> str:
