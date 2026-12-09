@@ -51,7 +51,7 @@ async def _encode(request: VideoRequest, target: Path) -> asyncio.subprocess.Pro
     )
 
 
-async def _play(request: VideoRequest, frames: int, encoder: asyncio.subprocess.Process) -> None:
+async def _play(request: VideoRequest, encoder: asyncio.subprocess.Process) -> None:
     assert encoder.stdin is not None
     errors: list[str] = []
     async with async_playwright() as playwright:
@@ -80,8 +80,8 @@ async def _play(request: VideoRequest, frames: int, encoder: asyncio.subprocess.
             except (TimeoutError, PlaywrightTimeout) as exc:
                 raise SceneError(_failure("the page never defined window.renderFrame(seconds)", errors)) from exc
             try:
-                for index in range(frames):
-                    encoder.stdin.write(await _frame(page, index / request.fps))
+                for moment in moments(request):
+                    encoder.stdin.write(await _frame(page, moment))
                     await encoder.stdin.drain()
             except TimeoutError as exc:
                 raise SceneError(
@@ -93,13 +93,20 @@ async def _play(request: VideoRequest, frames: int, encoder: asyncio.subprocess.
             await browser.close()
 
 
+def moments(request: VideoRequest) -> list[float]:
+    """The second each frame shows: every 1/fps of the clip, or just the moments asked for."""
+    if request.times:
+        return [min(max(0.0, moment), request.seconds) for moment in request.times]
+    return [index / request.fps for index in range(max(1, round(request.seconds * request.fps)))]
+
+
 async def render(request: VideoRequest) -> tuple[bytes, int]:
-    frames = max(1, round(request.seconds * request.fps))
+    frames = len(moments(request))
     with tempfile.TemporaryDirectory(prefix="motion-") as folder:
         target = Path(folder) / "scene.mp4"
         encoder = await _encode(request, target)
         try:
-            await _play(request, frames, encoder)
+            await _play(request, encoder)
             assert encoder.stdin is not None
             encoder.stdin.close()
             _, error = await asyncio.wait_for(encoder.communicate(), config.ENCODE_TIMEOUT_SECONDS)

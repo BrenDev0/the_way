@@ -62,6 +62,7 @@ TOOLS = frozenset(
         "AnimateImage",
         "EditVideo",
         "LipSyncVideo",
+        "DrawStoryboard",
         "CreateStoryboard",
         "RenderCodeVideo",
         "AddVoiceoverToVideo",

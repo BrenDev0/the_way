@@ -5,6 +5,7 @@ in the wrong language, so the words are spoken here instead and the clip's own v
 replaced.
 """
 
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -236,6 +237,22 @@ def music_command(
     ]
 
 
+def zero_crossings(report: str) -> float | None:
+    """The overall zero-crossing rate from ffmpeg's astats report (the last one it prints)."""
+    found = re.findall(r"Zero crossings rate:\s*([0-9.]+)", report)
+    return float(found[-1]) if found else None
+
+
+async def sounds_like_noise(track: Path) -> bool:
+    """A track that is hiss rather than music -- what a music model sometimes hands back."""
+    code, _, err = await overlay.execute(
+        [config.FFMPEG, "-hide_banner", "-i", str(track), "-t", "30", "-vn", "-af", "astats", "-f", "null", "-"],
+        config.PROBE_TIMEOUT_SECONDS,
+    )
+    rate = zero_crossings(err.decode(errors="replace")) if code == 0 else None
+    return rate is not None and rate > config.MUSIC_MAX_ZERO_CROSSINGS
+
+
 async def lay_music(data: bytes, music: bytes, volume: float) -> tuple[bytes, overlay.VideoInfo]:
     """The clip with music under it: under its voice when it has one, on its own otherwise."""
     with tempfile.TemporaryDirectory(prefix="video-music-") as folder:
@@ -248,6 +265,11 @@ async def lay_music(data: bytes, music: bytes, volume: float) -> tuple[bytes, ov
             await _seconds_of(track)
         except SoundError as exc:
             raise SoundError("the music file could not be read as audio (use .mp3, .wav or .m4a)") from exc
+        if await sounds_like_noise(track):
+            raise SoundError(
+                "the music track is noise (hiss or static), not music, so it was not laid on the video. "
+                "Nothing was added; tell the user, and do not deliver the video as having music"
+            )
         command = music_command(source, track, info.seconds, info.audio, volume, target)
         code, _, err = await overlay.execute(command, config.SOUND_TIMEOUT_SECONDS)
         if code != 0 or not target.exists():

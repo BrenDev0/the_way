@@ -449,12 +449,54 @@ class Shot(BaseModel):
     )
 
 
+class ShotPicture(BaseModel):
+    start_seconds: float = Field(ge=0, description="When the shot starts, in seconds from the video's start.")
+    end_seconds: float = Field(gt=0, description="When it ends; the next shot starts here.")
+    prompt: str = Field(
+        default="", max_length=800,
+        description="Generated videos only: the picture of this shot in words -- the place, who is in it and "
+        "what they do, the framing (wide, close-up, over the shoulder), the light, the look. Code videos leave it "
+        "empty: their picture is drawn from the scene itself.",
+    )
+
+
+class DrawStoryboard(BaseModel):
+    """Draw the storyboard's pictures: one per shot, captioned 'TOMA n · a-b s', on one sheet
+    saved as a .jpg. You see the sheet in the reply; the user sees it when they approve the
+    storyboard (CreateStoryboard's pictures_path). Always do this right before CreateStoryboard.
+
+    - code videos: give the scene page you will render (the same html RenderCodeVideo takes, built
+      with the theme's pieces); each picture is the scene at the middle of its shot, exactly as the
+      video will show it. Free.
+    - generated videos: give each shot's prompt; a quick image model sketches it (about US$0.003 a
+      picture), so the user judges the framing and look before any paid clip.
+
+    Look at every picture against its shot: is it what the shot says, from that camera, with the
+    words where they belong? Fix the scene or the prompt and draw again until it is."""
+
+    project: str = Field(description=PROJECT)
+    path: str = Field(
+        default="storyboard.jpg",
+        description="Where to save the sheet inside the project, ending in .jpg -- beside the storyboard, in your task folder.",
+    )
+    kind: Literal["code", "generated"] = Field(description="The same kind the storyboard will have.")
+    aspect_ratio: Literal["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"] = Field(description="The video's shape.")
+    shots: list[ShotPicture] = Field(min_length=1, max_length=12, description="The storyboard's shots, in order.")
+    html: str | None = Field(
+        default=None,
+        description="Code videos: the complete scene page, as RenderCodeVideo takes it.",
+    )
+    theme: Literal["blocks", "anime", "neon"] | None = Field(default=None, description="Code videos: the scene's theme.")
+
+
 class CreateStoryboard(BaseModel):
     """Plan a video shot by shot and have the user approve the plan BEFORE any video is made --
     code-drawn (RenderCodeVideo) or generated (GenerateVideo, AnimateImage). Those tools refuse to
     run without an approved storyboard that matches them, so this is always the first video step.
 
-    The user reads it as a storyboard: every shot with its seconds, what is seen, the camera, the
+    Draw its pictures with DrawStoryboard first and pass that sheet as pictures_path.
+
+    The user reads it as a storyboard: every shot's picture with its seconds, what is seen, the camera, the
     exact words on screen and where they are, the brand name as shown, the music and the voice.
     Changes they ask for come back to you: apply every one and call again with adjustment_reason.
     Once approved it is saved at `path`; make the video to match it exactly, shot by shot."""
@@ -464,6 +506,10 @@ class CreateStoryboard(BaseModel):
         default="storyboard.json",
         description="Where to save it inside the project, ending in .json -- in your task folder, e.g. "
         "'.the_way/tasks/<task>/storyboard.json' or simply where the task's files go.",
+    )
+    pictures_path: str = Field(
+        description="The sheet of pictures DrawStoryboard saved for these shots, in the same project. The user "
+        "approves the storyboard looking at it."
     )
     title: str = Field(min_length=1, max_length=120, description="A short name for the video.")
     kind: Literal["code", "generated"] = Field(

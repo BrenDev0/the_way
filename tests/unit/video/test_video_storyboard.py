@@ -24,7 +24,8 @@ def shots(*spans):
 
 def plan(**more):
     return {
-        "project": "Campana", "path": "storyboard.json", "title": "Paseo", "kind": "code", "seconds": 10,
+        "project": "Campana", "path": "storyboard.json", "pictures_path": "storyboard.jpg", "title": "Paseo",
+        "kind": "code", "seconds": 10,
         "aspect_ratio": "9:16", "theme": "blocks", "brand_name": "Soullens Studios", "look": "bright toy bricks",
         "shots": shots((0, 6), (6, 8), (8, 10)), **more,
     }
@@ -75,7 +76,7 @@ def test_the_user_reads_every_shot_the_words_on_screen_the_brand_and_the_music()
 
 
 async def test_once_approved_it_is_saved_for_the_video_tools_and_people_to_read():
-    files = FakeFiles(stored={})
+    files = FakeFiles(existing={"Campana/storyboard.jpg"}, stored={})
     tool = video_tools.build_local(context(files), FakeMotion())["CreateStoryboard"]
 
     said = await tool.handler(**plan())
@@ -84,7 +85,108 @@ async def test_once_approved_it_is_saved_for_the_video_tools_and_people_to_read(
     assert saved["approved_by_user"] is True and saved["brand_name"] == "Soullens Studios" and len(saved["shots"]) == 3
     assert "TOMA 3" in files.written["Campana/storyboard.md"][0].decode()
     assert "APPROVED" in said and "storyboard_path='storyboard.json'" in said
-    assert tool.always_ask and tool.check(**plan()) is None
+    assert tool.always_ask and await tool.check(**plan()) is None
+    assert "Imágenes: Campana/storyboard.jpg" in files.written["Campana/storyboard.md"][0].decode()
+
+
+# -- the storyboard's pictures --------------------------------------------------------------------
+
+
+async def test_a_storyboard_without_its_drawn_pictures_is_sent_back_before_the_user_is_asked():
+    tool = video_tools.build_local(context(FakeFiles(stored={})), FakeMotion())["CreateStoryboard"]
+
+    missing = await tool.check(**plan())
+    not_a_picture = await tool.check(**plan(pictures_path="storyboard.json"))
+
+    assert "DrawStoryboard" in missing and "DrawStoryboard" in not_a_picture
+
+
+def test_the_user_sees_the_pictures_and_the_shape_in_plain_words():
+    preview = storyboard.preview(**plan())
+
+    assert f"{storyboard.PICTURE_LINE}Campana/storyboard.jpg" in preview.split("\n")
+    assert "vertical 9:16" in preview
+
+
+async def test_a_code_videos_pictures_are_the_scene_itself_at_the_middle_of_each_shot(monkeypatch):
+    from src.video import overlay
+
+    taken = {}
+
+    async def probe(data):
+        return overlay.VideoInfo(480, 854, 0.25, False)  # three stills at 12 fps
+
+    async def sheet(data, moments=None, label=None, **_):
+        taken["labels"] = [label(second) for second in moments(0.25)]
+        return b"sheet", None
+
+    monkeypatch.setattr(overlay, "probe_bytes", probe)
+    monkeypatch.setattr(overlay, "frame_sheet", sheet)
+    files, motion = FakeFiles(stored={}), FakeMotion()
+    tool = video_tools.build_local(context(files), motion)["DrawStoryboard"]
+
+    said = await tool.handler(
+        project="Campana", kind="code", aspect_ratio="9:16", html=SCENE, theme="blocks",
+        shots=[{"start_seconds": a, "end_seconds": b} for a, b in ((0, 6), (6, 8), (8, 10))],
+    )
+
+    assert motion.requests[0].times == [3, 7, 9] and motion.requests[0].seconds == 10
+    assert motion.requests[0].height > motion.requests[0].width  # vertical, like the video
+    assert taken["labels"] == ["TOMA 1 · 0-6 s", "TOMA 2 · 6-8 s", "TOMA 3 · 8-10 s"]
+    assert files.written["Campana/storyboard.jpg"][0] == b"sheet"
+    assert said.images and "pictures_path='storyboard.jpg'" in said.text
+
+
+async def test_a_generated_videos_pictures_are_sketched_from_each_shots_prompt(monkeypatch):
+    import io
+
+    from PIL import Image
+
+    from src.video import sketches
+
+    asked = {}
+
+    async def make(secret, prompts, aspect_ratio, should_stop=None):
+        asked.update(prompts=prompts, aspect=aspect_ratio)
+        out = io.BytesIO()
+        Image.new("RGB", (90, 160), "gray").save(out, "JPEG")
+        return [out.getvalue()] * len(prompts)
+
+    monkeypatch.setattr(sketches, "make", make)
+    files = FakeFiles(stored={})
+    tool = video_tools.build_local(context(files, fal=True), FakeMotion())["DrawStoryboard"]
+
+    said = await tool.handler(
+        project="Campana", kind="generated", aspect_ratio="9:16",
+        shots=[{"start_seconds": 0, "end_seconds": 5, "prompt": "a street"}, {"start_seconds": 5, "end_seconds": 8, "prompt": "a door"}],
+    )
+
+    assert asked == {"prompts": ["a street", "a door"], "aspect": "9:16"}
+    assert Image.open(io.BytesIO(files.written["Campana/storyboard.jpg"][0])).format == "JPEG"
+    assert said.images
+
+
+async def test_pictures_that_cannot_be_drawn_say_why_without_drawing():
+    motion = FakeMotion()
+    tool = video_tools.build_local(context(FakeFiles(stored={})), motion)["DrawStoryboard"]
+
+    no_scene = await tool.handler(project="Campana", kind="code", aspect_ratio="9:16", shots=[{"start_seconds": 0, "end_seconds": 5}])
+    no_prompt = await tool.handler(project="Campana", kind="generated", aspect_ratio="9:16", shots=[{"start_seconds": 0, "end_seconds": 5}])
+
+    assert "pass the html" in no_scene and "needs its prompt" in no_prompt and not motion.requests
+
+
+def test_the_motion_service_draws_only_the_moments_asked_for():
+    import pytest
+
+    pytest.importorskip("playwright")  # the motion service's own image
+    from src.motion.capture import moments
+    from src.motion.schemas import VideoRequest
+
+    stills = VideoRequest(html="x", width=480, height=854, fps=12, seconds=10, times=[3, 7, 12])
+    clip = VideoRequest(html="x", width=480, height=854, fps=12, seconds=1)
+
+    assert moments(stills) == [3, 7, 10] and len(moments(clip)) == 12
 
 
 # -- videos follow an approved storyboard ---------------------------------------------------------
@@ -211,6 +313,15 @@ def test_music_under_a_voice_dips_while_it_speaks_and_is_cut_to_the_clip():
     assert "sidechaincompress" in graph and "volume=0.300" in graph and "atrim=0:10.000" in graph
     assert "afade=t=out:st=8.500:d=1.500" in graph
     assert command[command.index("-stream_loop") + 1] == "-1" and "10.000" in command
+
+
+def test_a_track_of_noise_is_told_from_music_by_how_often_it_crosses_zero():
+    report = "[Parsed_astats_0] Zero crossings rate: 0.069\n[Parsed_astats_0] Overall\n[Parsed_astats_0] Zero crossings rate: {}\n"
+
+    assert sound.zero_crossings(report.format("0.26")) == 0.26 > video_tools.config.MUSIC_MAX_ZERO_CROSSINGS
+    assert sound.zero_crossings(report.format("0.07")) < video_tools.config.MUSIC_MAX_ZERO_CROSSINGS
+    assert sound.zero_crossings("no stats") is None
+    assert "/base/" not in video_tools.config.MUSIC_ENDPOINT  # the raw fine-tuning checkpoint made noise
 
 
 def test_music_on_a_silent_clip_plays_at_a_normal_level():

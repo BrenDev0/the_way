@@ -154,7 +154,17 @@ VOICEOVER_LINE_GAP_SECONDS = 0.35
 
 # Background music (AddMusicToVideo): made to measure on fal when no file is given -- an
 # instrumental of the clip's length, about US$0.03 a track.
-MUSIC_ENDPOINT = "fal-ai/stable-audio-3/small/music/base/text-to-audio"
+# The finished (post-trained) model. Not ".../music/base/...": that is the raw checkpoint fal
+# offers for fine-tuning, and it answered a jazz prompt with a track of plain noise.
+MUSIC_ENDPOINT = "fal-ai/stable-audio-3/small/music/text-to-audio"
+# Music crosses zero a few hundred to a few thousand times a second; hiss and static cross it
+# on every other sample or so. Past this share of samples a track is noise, not music.
+MUSIC_MAX_ZERO_CROSSINGS = 0.2
+
+# Storyboard sketches for generated videos: one fast picture per shot.
+SKETCH_ENDPOINT = "fal-ai/flux/schnell"
+SKETCH_POLL_SECONDS = 1
+SKETCH_TIMEOUT_SECONDS = 3 * 60
 MUSIC_MAX_SECONDS = 120
 MUSIC_LOUDNESS_LUFS = -16
 MAX_MUSIC_BYTES = 30 * 1024 * 1024

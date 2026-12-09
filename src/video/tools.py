@@ -32,7 +32,17 @@ from src.motion_client.client import MotionUnavailable
 from src.projects import html_images
 from src.projects.domain import ProjectFile
 
-from . import compose, config, music, overlay, sound, speech, storyboard, themes
+from . import (
+    compose,
+    config,
+    music,
+    overlay,
+    sketches,
+    sound,
+    speech,
+    storyboard,
+    themes,
+)
 from .tool_schemas import (
     AddLogoToVideo,
     AddMusicToVideo,
@@ -41,6 +51,7 @@ from .tool_schemas import (
     AnimateImage,
     ComposeVideo,
     CreateStoryboard,
+    DrawStoryboard,
     EditVideo,
     GenerateVideo,
     LipSyncVideo,
@@ -57,7 +68,7 @@ NAMES = (GenerateVideo.__name__, AnimateImage.__name__, EditVideo.__name__, LipS
 LOCAL_NAMES = (
     AddTextToVideo.__name__, AddLogoToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__,
     ComposeVideo.__name__, RenderCodeVideo.__name__, ReadVideoTheme.__name__,
-    CreateStoryboard.__name__, AddMusicToVideo.__name__,
+    DrawStoryboard.__name__, CreateStoryboard.__name__, AddMusicToVideo.__name__,
 )
 
 NO_KEY = (
@@ -234,6 +245,38 @@ def _per_second(seconds: float) -> list[float]:
     return [seconds * (index + 0.5) / count for index in range(count)]
 
 
+STORYBOARD_PICTURES_CHECKLIST = (
+    "Look at every picture against its shot before anyone sees it: is it what that shot says, from that "
+    "camera, the right shape, the person or product where they should be, the words on screen spelled exactly "
+    "and placed where the shot says, nothing cut off at the edges? If a picture is wrong, fix the scene or the "
+    "prompt and draw again; the user approves the storyboard looking at these pictures."
+)
+
+
+async def _scene_pictures(
+    motion: Any, html: str, theme: str | None, aspect_ratio: str,
+    spans: list[tuple[float, float]], labels: list[str], columns: int,
+) -> bytes:
+    """A code video's storyboard: the scene itself at the middle of each shot."""
+    width, height = _scene_size(aspect_ratio, "480p")
+    moments = [(start + end) / 2 for start, end in spans]
+    fps = 12
+    request = VideoRequest(
+        html=html, width=width, height=height, fps=fps, seconds=spans[-1][1], theme=theme, times=moments
+    )
+    made = await motion.video(request)
+    info = await overlay.probe_bytes(made)
+    # a motion service that knows `times` sends one frame per moment; an older one, the whole clip
+    stills = info.seconds <= (len(moments) + 1) / fps
+    # a seek returns the first frame at or after it: halfway between two stills lands on the second
+    picks = [max(0.0, (index - 0.5) / fps) for index in range(len(moments))] if stills else moments
+    named = dict(zip(picks, labels, strict=True))
+    sheet, _ = await overlay.frame_sheet(
+        made, height=480, moments=lambda _seconds: picks, label=lambda second: named[second], columns=columns
+    )
+    return sheet
+
+
 async def look_scene(made: bytes, said: str, board: dict[str, Any] | None) -> str | ToolOutput:
     """A code video's report with a frame per second, each labelled with its storyboard shot."""
     def label(second: float) -> str:
@@ -304,7 +347,8 @@ def _preview_generate(
 
 
 SCENE_SIZES = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
-SCENE_SHORT_SIDE = {"720p": 720, "1080p": 1080}
+# 480p only for storyboard pictures: quick to draw, plenty to judge a shot by
+SCENE_SHORT_SIDE = {"480p": 480, "720p": 720, "1080p": 1080}
 
 
 def _scene_size(aspect_ratio: str, resolution: str) -> tuple[int, int]:
@@ -1016,6 +1060,71 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             board if isinstance(board, dict) else None,
         )
 
+    async def draw_storyboard(
+        project: str,
+        kind: str,
+        aspect_ratio: str,
+        shots: list[dict[str, Any]],
+        path: str = "storyboard.jpg",
+        html: str | None = None,
+        theme: str | None = None,
+    ) -> str | ToolOutput:
+        if wrong := storyboard.picture_problems(
+            {"project": project, "kind": kind, "aspect_ratio": aspect_ratio, "shots": shots, "path": path,
+             "html": html, "theme": theme}
+        ):
+            return wrong
+        target = await files.project(project)
+        wanted = path.strip().strip("/")
+        if ref := html_images.project_ref(wanted):
+            wanted = ref[1]
+        spans = [(float(shot["start_seconds"]), float(shot["end_seconds"])) for shot in shots]
+        labels = [storyboard.picture_label(n, start, end) for n, (start, end) in enumerate(spans, start=1)]
+        columns = 6 if aspect_ratio in ("9:16", "3:4") else 3
+        try:
+            if kind == "code":
+                sheet = await _scene_pictures(motion, str(html), theme, aspect_ratio, spans, labels, columns)
+            else:
+                if fal is None:
+                    return "Sketching a generated video's shots needs a fal key, and none has been set up for this organization."
+                prompts = [str(shot.get("prompt", "")) for shot in shots]
+                pictures = await sketches.make(fal.secret, prompts, aspect_ratio, context.should_stop)
+                sheet = overlay.picture_sheet(pictures, labels, height=480, columns=columns)
+        except MotionUnavailable as exc:
+            logger.warning("The motion service is not available: %s", exc)
+            return NO_MOTION
+        except sketches.SketchError as exc:
+            return f"The sketches could not be made: {exc}"
+        except ValueError as exc:
+            return f"The scene could not be drawn: {exc}. Fix the code and call again."
+        saved = await files.write(target, wanted, sheet, overwrite=True, content_type="image/jpeg")
+        return ToolOutput(
+            text=(
+                f"Saved {target.name}/{wanted} ({saved.size_bytes:,} bytes): {len(shots)} pictures, one per shot. "
+                f"{STORYBOARD_PICTURES_CHECKLIST} When they are right, call CreateStoryboard with "
+                f"pictures_path='{wanted}'."
+            ),
+            images=(ToolImage(base64.b64encode(sheet).decode("ascii"), "image/jpeg"),),
+        )
+
+    async def storyboard_problems(**args: Any) -> str | None:
+        if wrong := storyboard.problems(args):
+            return wrong
+        target = await files.project(str(args.get("project")))
+        wanted = str(args.get("pictures_path", "")).strip().strip("/")
+        if ref := html_images.project_ref(wanted):
+            wanted = ref[1]
+        try:
+            found = await files.entry(target, wanted)
+        except (NotFoundError, ValidationError):
+            found = None
+        if not isinstance(found, ProjectFile):
+            return (
+                f"there is no picture sheet at {target.name}/{wanted}. Draw the storyboard with DrawStoryboard "
+                "first and pass the path it saved as pictures_path."
+            )
+        return None
+
     async def create_storyboard(**args: Any) -> str:
         """Runs once the user has approved the storyboard: it is saved for the video tools to follow."""
         board = storyboard.parse(args)
@@ -1162,6 +1271,7 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         return notice + _preview_voiceover(**args)
 
     tools = {
+        DrawStoryboard.__name__: Tool(schema=DrawStoryboard, handler=draw_storyboard),
         CreateStoryboard.__name__: Tool(
             schema=CreateStoryboard,
             handler=create_storyboard,
@@ -1169,7 +1279,7 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             always_ask=True,
             describe=storyboard.describe,
             preview=storyboard.preview,
-            check=lambda **args: storyboard.problems(args),
+            check=storyboard_problems,
         ),
         AddMusicToVideo.__name__: Tool(
             schema=AddMusicToVideo,

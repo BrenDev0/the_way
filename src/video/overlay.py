@@ -251,22 +251,39 @@ async def frame_sheet(
                 pictures.append(picture)
         if not pictures:
             raise OverlayError("no frame could be taken from the clip")
-        gap = 8
-        across = max(1, min(columns or len(pictures), len(pictures)))
-        rows = [pictures[i:i + across] for i in range(0, len(pictures), across)]
-        width = max(sum(p.width for p in row) + gap * (len(row) - 1) for row in rows)
-        tall = [max(p.height for p in row) for row in rows]
-        sheet = Image.new("RGB", (width, sum(tall) + gap * (len(rows) - 1)), "white")
-        top = 0
-        for row, row_height in zip(rows, tall, strict=True):
-            left = 0
-            for picture in row:
-                sheet.paste(picture, (left, top))
-                left += picture.width + gap
-            top += row_height + gap
-        out = io.BytesIO()
-        sheet.save(out, "JPEG", quality=80)
-        return out.getvalue(), info
+        return _grid(pictures, columns), info
+
+
+def picture_sheet(pictures: list[bytes], labels: list[str], height: int = 480, columns: int | None = None) -> bytes:
+    """Pictures side by side in rows, each captioned: a storyboard, one picture per shot."""
+    shown = []
+    for data, text in zip(pictures, labels, strict=True):
+        picture = Image.open(io.BytesIO(data)).convert("RGB")
+        picture.thumbnail((height * 4, height))
+        _caption(picture, text)
+        shown.append(picture)
+    if not shown:
+        raise OverlayError("there are no pictures to lay out")
+    return _grid(shown, columns)
+
+
+def _grid(pictures: list[Image.Image], columns: int | None) -> bytes:
+    gap = 8
+    across = max(1, min(columns or len(pictures), len(pictures)))
+    rows = [pictures[i:i + across] for i in range(0, len(pictures), across)]
+    width = max(sum(p.width for p in row) + gap * (len(row) - 1) for row in rows)
+    tall = [max(p.height for p in row) for row in rows]
+    sheet = Image.new("RGB", (width, sum(tall) + gap * (len(rows) - 1)), "white")
+    top = 0
+    for row, row_height in zip(rows, tall, strict=True):
+        left = 0
+        for picture in row:
+            sheet.paste(picture, (left, top))
+            left += picture.width + gap
+        top += row_height + gap
+    out = io.BytesIO()
+    sheet.save(out, "JPEG", quality=85)
+    return out.getvalue()
 
 
 def _caption(picture: Image.Image, text: str) -> None:

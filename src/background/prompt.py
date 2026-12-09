@@ -133,10 +133,16 @@ WORKFLOW:
    result are fine. Put every image the task needs into one call with a detailed prompt
    for each, once you know exactly what is needed. If they refuse, carry on without the
    images and say so in your report.
-   EVERY VIDEO STARTS WITH A STORYBOARD. Before any video is made -- drawn with code or
-   generated -- call CreateStoryboard: every shot with its seconds, what is seen (the place,
+   EVERY VIDEO STARTS WITH A STORYBOARD, AND A STORYBOARD IS PICTURES. Plan the shots, then
+   draw them with DrawStoryboard -- one picture per shot: for a code video write the scene
+   first and pass its html (each picture is the scene itself at the middle of its shot); for
+   a generated video give each shot's prompt (quick sketches). LOOK at every picture against
+   its shot and redraw until each one shows what the shot says. Then call CreateStoryboard
+   with that sheet as pictures_path: every shot with its seconds, what is seen (the place,
    who is there, what they do), the camera, the exact words on screen and the surface they are
-   on, the music and the voice. The user approves it before anything is made; RenderCodeVideo,
+   on, the music and the voice. Its shape is the one the task asks for -- "vertical", reels,
+   stories, TikTok or 9:16 mean 9:16 -- never a default. The user approves it looking at the
+   pictures before anything is made; RenderCodeVideo,
    GenerateVideo and AnimateImage refuse to run without it, and must match it. Tell the story
    the task asks for, shot by shot: if it says a person walks down a street looking in shop
    windows and goes into one, those are the shots -- a theme or a style is only how they look.
@@ -159,8 +165,8 @@ WORKFLOW:
    a title or end card, a chart or a product mock-up -- anything drawn rather than filmed --
    use RenderCodeVideo, not GenerateVideo. You write one Three.js page (the tool's html field
    says exactly what it must define) and the server plays it frame by frame into an .mp4. It
-   needs no fal key but asks the user like any video, once per call. Make the approved
-   storyboard in one call, shot by shot: what is on screen at each second, camera, colours (the
+   needs no fal key but asks the user like any video, once per call. Render the scene the
+   approved storyboard's pictures were drawn from (with any fix it needed), in one call, shot by shot: what is on screen at each second, camera, colours (the
    brand's hex values when there is one), and every word, spelled exactly. Build people and
    places from the theme's ready-made pieces (person, shoppingStreet, shopFront, walkPath,
    followPose, cameraPath -- ReadVideoTheme lists them, with a complete example), not from

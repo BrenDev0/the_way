@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError as SchemaError
 
-from .tool_schemas import CreateStoryboard
+from .tool_schemas import CreateStoryboard, DrawStoryboard
 
 # A shot may start a hair after the last one ended; anything more is a gap on screen.
 SLACK_SECONDS = 0.05
@@ -22,6 +22,13 @@ APPROVED_MARK = "approved_by_user"
 
 THEMES = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro"}
 KINDS = {"code": "animado, hecho con código", "generated": "generado por IA"}
+SHAPES = {
+    "9:16": "vertical 9:16", "16:9": "horizontal 16:9", "1:1": "cuadrado 1:1",
+    "21:9": "panorámico 21:9", "4:3": "horizontal 4:3", "3:4": "vertical 3:4",
+}
+PICTURE_TYPES = (".jpg", ".jpeg", ".png")
+# The line of a preview that names its picture: the desktop shows the picture in its place.
+PICTURE_LINE = "IMAGEN: "
 
 
 def parse(args: dict[str, Any]) -> CreateStoryboard | str:
@@ -32,6 +39,21 @@ def parse(args: dict[str, Any]) -> CreateStoryboard | str:
         return f"the storyboard is not valid ({wrong}). Fix it and call again."
 
 
+def _timeline(shots: list[Any], seconds: float | None) -> list[str]:
+    found: list[str] = []
+    expected = 0.0
+    for number, shot in enumerate(shots, start=1):
+        if shot.end_seconds <= shot.start_seconds:
+            found.append(f"shot {number} ends ({shot.end_seconds:g}s) before it starts ({shot.start_seconds:g}s)")
+        if abs(shot.start_seconds - expected) > SLACK_SECONDS:
+            where = "the video starts" if number == 1 else f"shot {number - 1} ends"
+            found.append(f"shot {number} starts at {shot.start_seconds:g}s but {where} at {expected:g}s")
+        expected = shot.end_seconds
+    if seconds is not None and abs(expected - seconds) > SLACK_SECONDS:
+        found.append(f"the last shot ends at {expected:g}s but the video is {seconds:g}s")
+    return found
+
+
 def problems(args: dict[str, Any]) -> str | None:
     """Why this storyboard cannot be shown to the user as it is, or None."""
     board = parse(args)
@@ -39,17 +61,9 @@ def problems(args: dict[str, Any]) -> str | None:
         return board
     if not board.path.lower().endswith(".json"):
         return "path must end in .json. Call again with a path like 'storyboard.json'."
-    found: list[str] = []
-    expected = 0.0
-    for number, shot in enumerate(board.shots, start=1):
-        if shot.end_seconds <= shot.start_seconds:
-            found.append(f"shot {number} ends ({shot.end_seconds:g}s) before it starts ({shot.start_seconds:g}s)")
-        if abs(shot.start_seconds - expected) > SLACK_SECONDS:
-            where = "the video starts" if number == 1 else f"shot {number - 1} ends"
-            found.append(f"shot {number} starts at {shot.start_seconds:g}s but {where} at {expected:g}s")
-        expected = shot.end_seconds
-    if abs(expected - board.seconds) > SLACK_SECONDS:
-        found.append(f"the last shot ends at {expected:g}s but the video is {board.seconds:g}s")
+    if not board.pictures_path.lower().endswith(PICTURE_TYPES):
+        return "pictures_path must be the .jpg sheet DrawStoryboard saved. Draw the storyboard first, then call again."
+    found = _timeline(board.shots, board.seconds)
     if board.kind == "generated" and board.theme:
         found.append("a theme is only for a code video; describe the style in `look` for a generated one")
     if board.kind == "code" and board.seconds > 30:
@@ -57,6 +71,34 @@ def problems(args: dict[str, Any]) -> str | None:
     if found:
         return "the storyboard's timeline does not work: " + "; ".join(found) + ". The shots must run back to back from 0 to the end. Fix it and call again."
     return None
+
+
+def picture_problems(args: dict[str, Any]) -> str | None:
+    """Why DrawStoryboard cannot draw these shots, or None."""
+    try:
+        drawing = DrawStoryboard.model_validate(args)
+    except SchemaError as exc:
+        wrong = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()[:6])
+        return f"the call is not valid ({wrong}). Fix it and call again."
+    if not drawing.path.lower().endswith(PICTURE_TYPES):
+        return "path must end in .jpg, like 'storyboard.jpg'."
+    found = _timeline(drawing.shots, None)
+    if drawing.kind == "code" and not (drawing.html or "").strip():
+        found.append("a code video's pictures are drawn from its scene: pass the html you will render")
+    if drawing.kind == "code" and drawing.shots[-1].end_seconds > 30:
+        found.append("a code video is at most 30 s")
+    if drawing.kind == "generated":
+        empty = [str(n) for n, shot in enumerate(drawing.shots, start=1) if not shot.prompt.strip()]
+        if empty:
+            found.append(f"every shot of a generated video needs its prompt (missing: shot {', '.join(empty)})")
+    if found:
+        return "the pictures cannot be drawn: " + "; ".join(found) + ". Fix it and call again."
+    return None
+
+
+def picture_label(number: int, start: float, end: float) -> str:
+    # a plain hyphen: the caption font has no en dash
+    return f"TOMA {number} · {start:g}-{end:g} s"
 
 
 def _span(start: float, end: float) -> str:
@@ -71,10 +113,11 @@ def preview(**args: Any) -> str:
     lines: list[str] = []
     if board.adjustment_reason:
         lines += [f"CAMBIOS DESDE LA VERSIÓN ANTERIOR: {board.adjustment_reason}", ""]
-    head = [f"{board.seconds:g} s", board.aspect_ratio, KINDS[board.kind]]
+    head = [f"{board.seconds:g} s", SHAPES.get(board.aspect_ratio, board.aspect_ratio), KINDS[board.kind]]
     if board.theme:
         head.append(f"tema {THEMES.get(board.theme, board.theme)}")
     lines.append(f"GUION · {board.title}")
+    lines.append(f"{PICTURE_LINE}{board.project}/{board.pictures_path.strip().strip('/')}")
     lines.append(" · ".join(head))
     if board.brand_name:
         lines.append(f"Marca en pantalla: {board.brand_name}")
@@ -105,7 +148,12 @@ def document(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def markdown(args: dict[str, Any]) -> str:
-    return preview(**{**args, "adjustment_reason": None}).replace(
+    shown = preview(**{**args, "adjustment_reason": None})
+    shown = "\n".join(
+        f"Imágenes: {line.removeprefix(PICTURE_LINE)}" if line.startswith(PICTURE_LINE) else line
+        for line in shown.split("\n")
+    )
+    return shown.replace(
         "\nNada se genera hasta que apruebes este guion. Si quieres cambios, escríbelos abajo.", ""
     ) + "\n\n(Aprobado por el usuario.)\n"
 
