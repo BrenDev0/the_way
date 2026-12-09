@@ -28,7 +28,7 @@ from src.core.exceptions import NotFoundError, ValidationError
 from src.core.tools.domain import Tool, ToolImage, ToolOutput
 from src.motion.schemas import VideoRequest
 from src.motion_client import client as motion_client
-from src.motion_client.client import MotionUnavailable
+from src.motion_client.client import MotionFailed, MotionUnavailable
 from src.projects import html_images
 from src.projects.domain import ProjectFile
 
@@ -82,6 +82,11 @@ NO_OPENAI_KEY = (
     "Tell them Xplorers sets keys up for their organization; do not try again."
 )
 
+MOTION_FAILED = (
+    "The video service had a problem of its own while rendering -- not a fault in the scene's code, so do "
+    "not change the code for it. Try the same call once more. If it fails again, stop and tell the user in "
+    "plain words that the video service had a problem and to try again later -- never an error name or code."
+)
 NO_MOTION = (
     "Videos made from code need the motion service, and it is not set up or not answering. "
     "Tell the user to contact Xplorers; do not try again."
@@ -355,7 +360,8 @@ def _scene_size(aspect_ratio: str, resolution: str) -> tuple[int, int]:
     across, down = SCENE_SIZES.get(aspect_ratio, (16, 9))
     short = SCENE_SHORT_SIDE.get(resolution, 720)
     scale = short / min(across, down)
-    return round(across * scale), round(down * scale)
+    # H.264 takes only even sides: 9:16 at 480p is 480x853.3, which must be 480x854
+    return 2 * round(across * scale / 2), 2 * round(down * scale / 2)
 
 
 def _describe_scene(project: str, output_path: str, **_: Any) -> str:
@@ -1050,6 +1056,9 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         except MotionUnavailable as exc:
             logger.warning("The motion service is not available: %s", exc)
             return NO_MOTION
+        except MotionFailed as exc:
+            logger.warning("The motion service failed: %s", exc)
+            return MOTION_FAILED
         except ValueError as exc:
             logger.warning("A scene could not be rendered for %s/%s: %s", target.name, path, exc)
             return f"The scene could not be rendered: {exc}. Fix the code and call again."
@@ -1093,6 +1102,9 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         except MotionUnavailable as exc:
             logger.warning("The motion service is not available: %s", exc)
             return NO_MOTION
+        except MotionFailed as exc:
+            logger.warning("The motion service failed: %s", exc)
+            return MOTION_FAILED
         except sketches.SketchError as exc:
             return f"The sketches could not be made: {exc}"
         except ValueError as exc:

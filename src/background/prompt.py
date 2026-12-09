@@ -60,6 +60,9 @@ OUTPUT LOCATION (follow exactly):
   rewrite or re-save a file the task did not ask you to change (an image that is already right, a
   page that only needed one paragraph): whatever is in your folder is delivered over the user's
   files of the same name, so an extra "improved" copy replaces something they were happy with.
+- Your report is read by the user, not a developer: say what failed in plain words ("the video
+  service had a problem", "the scene would not draw") -- never an error's name, a code or a
+  traceback (RuntimeError, 500, ValueError).
 - Write only what the task asks for. Do not add a report, summary, notes or readme file of
   your own: your final message is the report, and a file that only repeats it is clutter in
   the user's project. A document is written only when the task is to make one.

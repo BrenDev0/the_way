@@ -42,7 +42,7 @@ async def video(request: VideoRequest) -> Response:
             raise HTTPException(504, "The scene took too long to render and was stopped") from None
         except SceneError as exc:
             raise HTTPException(422, str(exc)) from None
-        except Exception as exc:
+        except Exception:
             logger.exception("motion render failed")
-            raise HTTPException(500, f"Could not render the scene: {type(exc).__name__}") from None
+            raise HTTPException(500, "The render service failed on its side") from None
     return Response(content, media_type="video/mp4", headers={FRAMES_HEADER: str(frames)})

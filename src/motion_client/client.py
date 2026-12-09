@@ -12,6 +12,10 @@ class MotionUnavailable(RuntimeError):
     """Not configured, not reachable, or not answering."""
 
 
+class MotionFailed(RuntimeError):
+    """The service broke on its side (its own 500): the scene is not at fault."""
+
+
 class HttpMotion:
     def __init__(self, base_url: str, secret: str, transport: httpx.AsyncBaseTransport | None = None):
         self._base_url = base_url.rstrip("/")
@@ -26,6 +30,8 @@ class HttpMotion:
             raise MotionUnavailable(f"motion service not reachable: {type(exc).__name__}") from exc
         if response.status_code in (401, 502, 503):
             raise MotionUnavailable(f"motion service refused: {response.status_code} {response.text[:200]}")
+        if response.status_code == 500:
+            raise MotionFailed(f"motion service failed: {response.text[:200]}")
         if response.status_code >= 400:
             detail = response.json().get("detail") if response.headers.get("content-type", "").startswith("application/json") else response.text
             raise ValueError(str(detail)[:600])

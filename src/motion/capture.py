@@ -45,7 +45,7 @@ async def _encode(request: VideoRequest, target: Path) -> asyncio.subprocess.Pro
     return await asyncio.create_subprocess_exec(
         config.FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
         "-f", "image2pipe", "-framerate", str(request.fps), "-c:v", "mjpeg", "-i", "-",
-        "-vf", "scale=in_range=full:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=in_range=full:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
         "-movflags", "+faststart", str(target),
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
     )

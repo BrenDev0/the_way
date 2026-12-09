@@ -213,6 +213,26 @@ async def test_the_client_tells_a_page_problem_from_a_service_that_is_down():
         await UnavailableMotion().video(request)
 
 
+async def test_a_service_that_breaks_on_its_side_is_not_blamed_on_the_scene_and_names_no_error():
+    from src.motion_client.client import MotionFailed
+
+    broken = HttpMotion("http://m", "s", httpx.MockTransport(lambda r: httpx.Response(500, json={"detail": "x"})))
+    with pytest.raises(MotionFailed):
+        await broken.video(VideoRequest(html="x", width=640, height=360, seconds=1))
+
+    said = await tools(FakeFiles(), FakeMotion(error=MotionFailed("500"))).get("RenderCodeVideo").handler(**ask())
+
+    assert said == video_tools.MOTION_FAILED and "Error" not in said and "do not change the code" in said
+
+
+def test_every_video_size_has_even_sides_as_h264_requires():
+    for shape in video_tools.SCENE_SIZES:
+        for resolution in video_tools.SCENE_SHORT_SIDE:
+            width, height = video_tools._scene_size(shape, resolution)
+            assert width % 2 == 0 and height % 2 == 0, (shape, resolution, width, height)
+    assert video_tools._scene_size("9:16", "480p") == (480, 854)
+
+
 async def test_a_theme_goes_to_the_service_and_is_named_in_the_approval(frames):
     motion = FakeMotion()
     tool = tools(FakeFiles(), motion)["RenderCodeVideo"]
