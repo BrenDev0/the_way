@@ -176,7 +176,8 @@ def problems(plan: Any, seconds: float, spans: list[tuple[float, float]] | None 
     if not isinstance(brand, dict) or not str(brand.get("name") or "").strip():
         found.append("brand.name is missing: the brand's full name, as its brand pack writes it")
     else:
-        colors = brand.get("colors") if isinstance(brand.get("colors"), dict) else {}
+        given = brand.get("colors")
+        colors = given if isinstance(given, dict) else {}
         for key in ("background", "text", "accent"):
             if not _HEX.match(str(colors.get(key, ""))):
                 found.append(f"brand.colors.{key} must be a hex colour like '#0e1726'")

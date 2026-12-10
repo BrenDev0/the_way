@@ -1178,11 +1178,11 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         labels = [storyboard.picture_label(n, start, end) for n, (start, end) in enumerate(spans, start=1)]
         columns = 6 if aspect_ratio in ("9:16", "3:4") else 3
         if kind == "code":
-            pictures = await plan_pictures(target, plan, theme)
-            if isinstance(pictures, str):
-                return pictures
+            inlined = await plan_pictures(target, plan, theme)
+            if isinstance(inlined, str):
+                return inlined
             try:
-                page = _scene_page(html, plan, theme, spans[-1][1], spans, pictures)
+                page = _scene_page(html, plan, theme, spans[-1][1], spans, inlined)
             except ValueError as exc:
                 return f"{exc}"
         try:
@@ -1192,8 +1192,8 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
                 if fal is None:
                     return "Sketching a generated video's shots needs a fal key, and none has been set up for this organization."
                 prompts = [str(shot.get("prompt", "")) for shot in shots]
-                pictures = await sketches.make(fal.secret, prompts, aspect_ratio, context.should_stop)
-                sheet = overlay.picture_sheet(pictures, labels, height=480, columns=columns)
+                sketched = await sketches.make(fal.secret, prompts, aspect_ratio, context.should_stop)
+                sheet = overlay.picture_sheet(sketched, labels, height=480, columns=columns)
         except MotionUnavailable as exc:
             logger.warning("The motion service is not available: %s", exc)
             return NO_MOTION
