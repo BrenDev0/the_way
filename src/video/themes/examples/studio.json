@@ -1,0 +1,40 @@
+{
+  "about": "A place no set covers, furnished from props: someone at a desk is joined by a colleague, they look at the screen, then move to the sofa and the stool to talk.",
+  "aspect_ratio": "16:9",
+  "seconds": 10,
+  "plan": {
+    "set": { "kind": "room", "brand": "North Studio" },
+    "props": [
+      { "id": "desk", "kind": "desk", "at": [-1.5, 0, -1.2] },
+      { "id": "chair", "kind": "chair", "at": [-1.5, 0, -0.45], "yaw": 180 },
+      { "id": "screen", "kind": "monitor", "at": [-1.8, 0.75, -1.3], "options": { "content": "chart" } },
+      { "id": "sofa", "kind": "sofa", "at": [2.2, 0, -2.4] },
+      { "id": "stool", "kind": "stool", "at": [2.2, 0, -0.6], "yaw": 180 },
+      { "id": "plant", "kind": "plant", "at": [3.8, 0, -3.2] },
+      { "id": "shelf", "kind": "shelf", "wall": "back", "along": 1.3, "height": 0 }
+    ],
+    "actors": [
+      { "id": "kai", "at": "chair", "look": { "shirt": "#3d8bff", "hair": "#14121c" } },
+      { "id": "noor", "at": "door", "look": { "shirt": "#ff9f3d", "hair": "#3b2a20", "skin": "#c98a5a" } }
+    ],
+    "actions": [
+      { "do": "type", "who": "kai", "from": 0, "to": 2.8 },
+      { "do": "walk", "who": "noor", "dest": [-0.5, -0.9], "from": 0, "to": 2.8 },
+      { "do": "point", "who": "noor", "at": "screen", "from": 2.8, "to": 4.0 },
+      { "do": "conversation", "between": ["kai", "noor"], "from": 4.0, "to": 5.8, "turn": 1.6 },
+      { "do": "walk", "who": "kai", "dest": "stool", "from": 5.8, "to": 8.2 },
+      { "do": "sit", "who": "kai", "from": 8.2, "to": 10 },
+      { "do": "talk", "who": "noor", "from": 6.0, "to": 8.0 },
+      { "do": "walk", "who": "noor", "dest": "sofa", "from": 6.0, "to": 8.0 },
+      { "do": "sit", "who": "noor", "from": 8.0, "to": 10 },
+      { "do": "conversation", "between": ["noor", "kai"], "from": 8.4, "to": 10, "turn": 1.6 }
+    ],
+    "shots": [
+      { "from": 0, "to": 3.0, "type": "wide", "move": "pushIn" },
+      { "from": 3.0, "to": 4.6, "type": "insert", "of": "screen", "move": "pushIn" },
+      { "from": 4.6, "to": 6.2, "type": "overShoulder", "of": "kai", "over": "noor", "move": "truckRight" },
+      { "from": 6.2, "to": 8.2, "type": "follow", "of": "kai", "move": "static" },
+      { "from": 8.2, "to": 10, "type": "twoShot", "of": ["kai", "noor"], "move": "pullOut", "side": "left" }
+    ]
+  }
+}

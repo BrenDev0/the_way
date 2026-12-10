@@ -1,0 +1,31 @@
+{
+  "about": "A customer browses the display, picks something up, hands it to the clerk at the counter and they talk; ends on the shop sign.",
+  "aspect_ratio": "16:9",
+  "seconds": 10,
+  "plan": {
+    "set": { "kind": "shop", "brand": "Corner Goods" },
+    "props": [ { "id": "parcel", "kind": "box", "at": [-2.2, 0.75, 0.85], "options": { "width": 0.3, "height": 0.25, "depth": 0.3 } } ],
+    "actors": [
+      { "id": "ines", "at": "clerk", "look": { "shirt": "#7a5cff", "hair": "#2a1b12" } },
+      { "id": "omar", "at": "door", "look": { "shirt": "#ffb23d", "hair": "#14121c", "skin": "#a8693f" } }
+    ],
+    "actions": [
+      { "do": "type", "who": "ines", "from": 0, "to": 2.6 },
+      { "do": "walk", "who": "omar", "dest": "browse", "from": 0, "to": 2.6 },
+      { "do": "pickUp", "who": "omar", "what": "parcel", "from": 2.8 },
+      { "do": "walk", "who": "omar", "dest": "customer", "from": 3.6, "to": 5.4 },
+      { "do": "wave", "who": "ines", "from": 4.4, "to": 5.4 },
+      { "do": "give", "who": "omar", "at": "ines", "from": 5.6, "to": 6.6 },
+      { "do": "conversation", "between": ["ines", "omar"], "from": 6.6, "to": 8.4, "turn": 1.8 },
+      { "do": "nod", "who": "ines", "from": 8.4, "to": 9.4 },
+      { "do": "listen", "who": "omar", "from": 8.4, "to": 10 }
+    ],
+    "shots": [
+      { "from": 0, "to": 3.0, "type": "wide", "move": "pushIn" },
+      { "from": 3.0, "to": 5.2, "type": "follow", "of": "omar", "move": "static" },
+      { "from": 5.2, "to": 6.8, "type": "twoShot", "of": ["omar", "ines"], "move": "pushIn" },
+      { "from": 6.8, "to": 8.4, "type": "overShoulder", "of": "ines", "over": "omar", "move": "truckRight" },
+      { "from": 8.4, "to": 10, "type": "sign", "of": "sign", "move": "pullOut" }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "theme": "brand",
+  "about": "A coffee roaster's offer post: a hook, the product, why it is different, a first-order discount, and the call to action.",
+  "aspect_ratio": "9:16",
+  "seconds": 17,
+  "plan": {
+    "brand": { "name": "Kettle & Co", "colors": { "background": "#1b1410", "text": "#f6ede0", "accent": "#e0903c" }, "font": "serif", "logo": "logo.svg" },
+    "look": "soft",
+    "captions": true,
+    "scenes": [
+      { "from": 0, "to": 2.6, "kind": "hook", "text": "Your morning deserves better coffee", "say": "Your morning deserves better coffee." },
+      { "from": 2.6, "to": 6.2, "kind": "product", "image": "product.png", "title": "Ethiopia Yirgacheffe", "callouts": [ { "text": "Floral and citrus", "at": [0.7, 0.3] }, { "text": "Roasted this week", "at": [0.3, 0.75] } ] },
+      { "from": 6.2, "to": 11.0, "kind": "list", "title": "Why it's different", "items": ["Roasted to order", "Direct from farmers", "Ships in 48h"], "marker": "check" },
+      { "from": 11.0, "to": 14.0, "kind": "offer", "badge": "-20%", "text": "First bag, with code", "code": "FIRSTCUP", "until": "Ends Sunday" },
+      { "from": 14.0, "to": 17.0, "kind": "cta", "text": "Taste the difference", "action": "Order now", "say": "Taste the difference. Order now." }
+    ]
+  }
+}

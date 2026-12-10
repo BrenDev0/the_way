@@ -34,6 +34,6 @@ CHROMIUM_ARGS = [
 FFMPEG = "ffmpeg"
 ENCODE_TIMEOUT_SECONDS = 60
 
-THEMES = ("blocks", "anime", "neon")
+THEMES = ("blocks", "anime", "neon", "brand")
 THEME_DIR = Path(__file__).parent / "vendor" / "themes"
 THEME_BASE = "https://motion.invalid/themes/"

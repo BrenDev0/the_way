@@ -14,7 +14,11 @@ from src.video import scene_plan, themes
 from src.video.tool_schemas import DrawStoryboard, RenderCodeVideo
 from tests.unit.video.test_video_scene import FakeFiles, FakeMotion, board, tools
 
-EXAMPLES = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in (themes.FOLDER / "examples").glob("*.json")}
+EXAMPLES = {
+    path.stem: example
+    for path in (themes.FOLDER / "examples").glob("*.json")
+    if (example := json.loads(path.read_text(encoding="utf-8"))).get("theme") != "brand"
+}
 
 
 def podcast():
@@ -26,7 +30,7 @@ def spans(plan):
 
 
 def test_the_standard_scenes_are_all_good_plans():
-    assert {"podcast", "printer", "cafe", "street"} <= set(EXAMPLES)
+    assert {"podcast", "printer", "cafe", "street", "shop", "reception", "studio"} <= set(EXAMPLES)
     for name, example in EXAMPLES.items():
         assert example["aspect_ratio"] in ("16:9", "9:16", "1:1"), name
         assert scene_plan.problems(example["plan"], example["seconds"]) is None, name
@@ -39,6 +43,51 @@ def test_the_examples_in_the_guide_are_good_plans_too():
     assert len(full) >= 2
     for plan in full:
         assert scene_plan.problems(plan, 10) is None
+
+
+def test_the_guide_teaches_with_briefs_that_are_not_the_test_scenes():
+    guide = themes.guide("blocks")
+    taught = [json.loads(b) for b in re.findall(r"```json\n(.*?)```", guide, flags=re.DOTALL)]
+    tested = [example["plan"] for example in EXAMPLES.values()]
+    assert guide.count("Brief:") >= 2
+    for plan in taught:
+        assert plan not in tested
+    assert "never one of the examples" in guide
+
+
+def test_a_thing_is_a_place_to_walk_to_or_sit_at():
+    plan = {
+        "set": {"kind": "room"},
+        "props": [{"id": "bench", "kind": "table", "at": [0, 0, -1]}, {"id": "seat", "kind": "chair", "at": [1, 0, 0]}],
+        "actors": [{"id": "lu", "at": "seat"}],
+        "actions": [{"do": "walk", "who": "lu", "dest": "bench", "from": 0, "to": 3}, {"do": "sit", "who": "lu", "from": 3, "to": 6}],
+        "shots": [{"from": 0, "to": 3, "type": "wide"}, {"from": 3, "to": 6, "type": "medium", "of": "lu"}],
+    }
+
+    assert scene_plan.problems(plan, 6) is None
+    plan["actions"][0]["dest"] = "bench2"
+    assert "no spot 'bench2'" in scene_plan.problems(plan, 6)
+
+
+@pytest.mark.parametrize("kind", ["shop", "reception"])
+def test_the_general_sets_are_known_to_the_editor(kind):
+    plan = podcast()
+    plan["set"]["kind"] = kind
+    plan["actors"][0]["at"] = {"shop": "clerk", "reception": "reception"}[kind]
+    plan["actors"][1]["at"] = {"shop": "customer", "reception": "visitor"}[kind]
+
+    assert scene_plan.problems(plan, 10) is None
+
+
+def test_giving_needs_someone_to_give_to():
+    plan = podcast()
+    plan["actions"].append({"do": "give", "who": "ana", "at": "leo", "from": 2, "to": 3})
+    assert scene_plan.problems(plan, 10) is None
+
+    plan["actions"][-1]["at"] = "maria"
+    assert "say who gets it" in scene_plan.problems(plan, 10)
+    plan["actions"][-1].pop("at")
+    assert "say who gets it" in scene_plan.problems(plan, 10)
 
 
 def test_a_plan_becomes_a_page_the_theme_plays():

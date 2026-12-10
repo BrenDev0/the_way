@@ -363,7 +363,9 @@ SCENE_PLAN = (
     "actions, shots } as ReadVideoTheme describes. The theme builds it from tested pieces (rooms, furniture, "
     "people who sit, talk, gesture, walk and pick things up) and a director frames every shot (wide, "
     "close-up, over the shoulder, reaction, insert, follow...) in this video's shape. Its shots are the "
-    "storyboard's shots, one for one. Give a plan or html, not both; a plan needs a theme."
+    "storyboard's shots, one for one. Give a plan or html, not both; a plan needs a theme. With theme brand the plan is "
+    "a MOTION PLAN -- { brand, scenes } -- for a social post about who the user is and what they offer; see "
+    "ReadVideoTheme(brand)."
 )
 
 SCENE_CONTRACT = (
@@ -416,9 +418,9 @@ class RenderCodeVideo(BaseModel):
         default="720p", description="1080p takes about twice as long to make; 720p unless the task asks."
     )
     fps: int = Field(default=30, ge=12, le=30, description="Frames per second.")
-    theme: Literal["blocks", "anime", "neon"] | None = Field(
+    theme: Literal["blocks", "anime", "neon", "brand"] | None = Field(
         default=None,
-        description="The visual theme when the task names one: then call ReadVideoTheme first, and the page can "
+        description="The visual theme when the task names one (or brand, for a post made in the user's own brand): then call ReadVideoTheme first, and the page can "
         "`import { ... } from 'theme'` for that theme's helpers. Leave out for a free style; the page then "
         "has no 'theme' import.",
     )
@@ -500,7 +502,7 @@ class DrawStoryboard(BaseModel):
         default=None,
         description="Code videos without a plan: the complete scene page, as RenderCodeVideo takes it.",
     )
-    theme: Literal["blocks", "anime", "neon"] | None = Field(default=None, description="Code videos: the scene's theme.")
+    theme: Literal["blocks", "anime", "neon", "brand"] | None = Field(default=None, description="Code videos: the scene's theme.")
 
 
 class CreateStoryboard(BaseModel):
@@ -533,7 +535,7 @@ class CreateStoryboard(BaseModel):
     )
     seconds: float = Field(gt=0, le=120, description="The whole video's length: the last shot ends here.")
     aspect_ratio: Literal["16:9", "9:16", "1:1", "21:9", "4:3", "3:4"] = Field(description="The video's shape.")
-    theme: Literal["blocks", "anime", "neon"] | None = Field(
+    theme: Literal["blocks", "anime", "neon", "brand"] | None = Field(
         default=None, description="For a code video in a theme: the theme it is drawn in."
     )
     brand_name: str | None = Field(
@@ -599,12 +601,13 @@ class AddMusicToVideo(BaseModel):
 
 
 class ReadVideoTheme(BaseModel):
-    """Read how to build a video in one of the visual themes (Bloques, Anime, Neón retro): its
+    """Read how to build a video in one of the visual themes (Bloques, Anime, Neón retro, or Marca: the user's own brand): its
     rules, its helper functions and a complete example scene that renders correctly. Read it
     BEFORE you write the scene for a task that names a theme, then call RenderCodeVideo with the
     same theme. It costs nothing and asks nothing."""
 
-    theme: Literal["blocks", "anime", "neon"] = Field(
+    theme: Literal["blocks", "anime", "neon", "brand"] = Field(
         description="blocks: plastic toy bricks. anime: cel-shaded, outlines, speed lines, impact text. "
-        "neon: synthwave night, glowing grid and wireframes."
+        "neon: synthwave night, glowing grid and wireframes. brand: the user's own brand (colours, name, logo) as the look, "
+        "for social posts -- an announcement, an offer, a product, a tip, a testimonial, a list, a before and after."
     )

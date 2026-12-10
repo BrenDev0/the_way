@@ -24,7 +24,15 @@ SETS: dict[str, dict[str, tuple[str, ...]]] = {
         "spots": ("barista", "order", "table1a", "table1b", "table2a", "table2b", "table3a", "table3b", "door", "center"),
         "props": ("counter", "coffee", "sign", "shelf", "door"),
     },
-    "room": {"spots": ("center",), "props": ("sign",)},
+    "shop": {
+        "spots": ("clerk", "customer", "browse", "door", "center"),
+        "props": ("counter", "register", "shelf", "display", "sign", "door"),
+    },
+    "reception": {
+        "spots": ("reception", "visitor", "wait1", "wait2", "door", "center"),
+        "props": ("desk", "forms", "sofa", "table", "shelf", "sign", "door"),
+    },
+    "room": {"spots": ("center", "back", "front", "left", "right", "door"), "props": ("sign", "door")},
     "street": {"spots": ("start", "startRight"), "props": ()},
 }
 PROP_KINDS = (
@@ -34,7 +42,7 @@ PROP_KINDS = (
 )
 ACTIONS = (
     "sit", "stand", "walk", "talk", "listen", "conversation", "nod", "laugh", "wave", "point", "look", "type",
-    "reach", "pickUp", "carry", "print", "open",
+    "reach", "pickUp", "carry", "print", "open", "give",
 )
 SHOT_TYPES = ("wide", "medium", "closeUp", "reaction", "overShoulder", "twoShot", "insert", "follow", "orbit", "high", "sign")
 MOVES = ("pushIn", "pullOut", "truckLeft", "truckRight", "orbitLeft", "orbitRight", "rise", "fall", "static")
@@ -96,8 +104,9 @@ def problems(plan: Any, seconds: float, spans: list[tuple[float, float]] | None 
 
     def place_ok(place: Any, label: str) -> None:
         if isinstance(place, str):
-            if place not in spots:
-                found.append(f"{label}: no spot '{place}' in a {kind} (spots: {', '.join(sorted(spots))}; or give [x, z])")
+            if place not in spots and place not in things:
+                found.append(f"{label}: no spot '{place}' in a {kind} (spots: {', '.join(sorted(spots))}; "
+                             f"things to walk to or sit at: {', '.join(sorted(things)) or 'none'}; or give [x, z])")
         elif not (isinstance(place, list) and len(place) in (2, 3) and all(isinstance(v, (int, float)) for v in place)):
             found.append(f"{label}: a place is a spot's name or [x, z]")
 
@@ -128,6 +137,12 @@ def problems(plan: Any, seconds: float, spans: list[tuple[float, float]] | None 
             found.append(f"action {n} ({what}): no thing '{a.get('what')}' (things: {', '.join(sorted(things)) or 'none'})")
         if what in ("point", "look", "reach") and a.get("at") is None:
             found.append(f"action {n} ({what}): say at what (a person, a thing, a spot or [x, z])")
+        if what == "give":
+            if str(a.get("at")) not in people:
+                found.append(f"action {n} (give): say who gets it with at (people: {', '.join(people) or 'none'})")
+            busy.add(str(a.get("at")))
+            if a.get("what") is not None and str(a.get("what")) not in things:
+                found.append(f"action {n} (give): no thing '{a.get('what')}' (things: {', '.join(sorted(things)) or 'none'})")
         if what == "walk":
             if a.get("dest") is None:
                 found.append(f"action {n} (walk): say where to with dest")

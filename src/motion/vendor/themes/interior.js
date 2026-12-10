@@ -148,7 +148,7 @@ export function interiorKit(style, { block, signText, person }) {
     group.add(block(width, 0.42, 0.85, color, 'cloth', [0, 0, 0]));
     group.add(block(width, 0.5, 0.22, color, 'cloth', [0, 0.42, -0.32]));
     for (const side of [-1, 1]) group.add(block(0.2, 0.25, 0.85, color, 'cloth', [side * (width / 2 - 0.1), 0.42, 0]));
-    group.userData = { kind: 'sofa', seatHeight: 0.44, seats: [-0.45, 0.45].map((x) => V(x * width / 2.2, 0, 0)) };
+    group.userData = { kind: 'sofa', seatHeight: 0.44, seats: [-0.45, 0.45].map((x) => V(x * width / 2.2, 0, -0.08)) };
     return group;
   }
 
@@ -620,17 +620,97 @@ export function interiorKit(style, { block, signText, person }) {
     return { group, room: space, bounds: space.userData.bounds, spots, props, focus: V(0, 1.1, -1) };
   }
 
-  // An empty room to furnish yourself with the props.
+  // A shop: shelves of goods along the back wall, a counter with a screen, a display table with
+  // boxes, a window and the brand over the counter. The clerk stands behind the counter, the
+  // customer in front of it.
+  function shop({ brand = null, width = 10, depth = 8 } = {}) {
+    const space = room({ width, depth, window: 'left' });
+    const group = new THREE.Group();
+    group.add(space);
+    const props = {};
+    const spots = {};
+    props.counter = at(counter({ width: 3 }), 2.5, 0, -1.8);
+    group.add(props.counter);
+    props.register = at(monitor({ content: 'text', seed: 3 }), 3.2, 1.05, -1.95);
+    group.add(props.register);
+    [1.3, 3.1, 4.9].forEach((x, i) => {
+      const unit = space.userData.mount(shelf({ seed: 3 + i }), 'back', x, 0, 0.2);
+      if (i === 0) props.shelf = unit;
+    });
+    props.display = at(table({ width: 1.5, depth: 0.8 }), -2.6, 0, 0.6);
+    group.add(props.display);
+    [-0.45, 0, 0.45].forEach((x, i) => group.add(at(box({ width: 0.3, height: 0.25, depth: 0.3, color: P.goods[i % P.goods.length] }), -2.6 + x, 0.75, 0.6)));
+    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width * 0.78, 2.35);
+    space.userData.mount(poster({ seed: 6 }), 'right', depth * 0.3, 1.3);
+    group.add(at(plant({ height: 1.3 }), -width / 2 + 0.6, 0, depth / 2 - 1.2));
+    spots.clerk = spot([2.5, 0, -2.5], 0);
+    spots.customer = spot([2.3, 0, -0.85], Math.PI);
+    spots.browse = spot([-1.3, 0, 0.6], -Math.PI / 2);
+    spots.door = spot([width / 2 - 0.6, 0, 0.6], -Math.PI / 2);
+    props.door = space.userData.mount(door({}), 'right', depth / 2 + 0.6, 0);
+    spots.center = spot([-0.6, 0, 1.4], Math.PI);
+    noShadow(group);
+    return { group, room: space, bounds: space.userData.bounds, spots, props, focus: V(0, 1.1, -1) };
+  }
+
+  // A reception: a long desk with a screen and forms, a waiting area with a sofa and a low table,
+  // plants, a window and the brand on the wall. The receptionist sits behind the desk; visitors
+  // stand in front of it or wait on the sofa.
+  function reception({ brand = null, width = 10, depth = 8 } = {}) {
+    const space = room({ width, depth, window: 'right' });
+    const group = new THREE.Group();
+    group.add(space);
+    const props = {};
+    const spots = {};
+    props.desk = at(counter({ width: 3.6 }), 0, 0, -1.9);
+    group.add(props.desk);
+    group.add(at(monitor({ content: 'text', seed: 5 }), -0.9, 1.05, -2.0));
+    group.add(at(mug({ color: P.goods[1] }), -1.5, 1.05, -1.8));
+    props.forms = at(paperStack({ count: 6 }), 0.9, 1.05, -1.85);
+    group.add(props.forms);
+    group.add(at(rug({ width: 2.6, depth: 2.2 }), -3.4, 0, 1.2));
+    props.sofa = at(sofa({ width: 2.2 }), -4.0, 0, 1.2, Math.PI / 2);
+    group.add(props.sofa);
+    props.table = at(table({ width: 0.9, depth: 0.6, height: 0.45 }), -2.9, 0, 1.2, Math.PI / 2);
+    group.add(props.table);
+    group.add(at(mug({ color: P.goods[2] }), -2.9, 0.45, 1.2));
+    spots.wait1 = spot(props.sofa.localToWorld(props.sofa.userData.seats[0].clone()), Math.PI / 2, { seat: props.sofa });
+    spots.wait2 = spot(props.sofa.localToWorld(props.sofa.userData.seats[1].clone()), Math.PI / 2, { seat: props.sofa });
+    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width / 2, 2.4);
+    props.shelf = space.userData.mount(shelf({ seed: 8 }), 'back', width * 0.85, 0, 0.2);
+    space.userData.mount(clock({}), 'back', width * 0.25, 2.4);
+    group.add(at(plant({ height: 1.4 }), width / 2 - 0.5, 0, depth / 2 - 1.5));
+    group.add(at(plant({}), -width / 2 + 0.5, 0, -depth / 2 + 0.5));
+    spots.reception = spot([0, 0, -2.6], 0);
+    spots.visitor = spot([0.3, 0, -0.85], Math.PI);
+    spots.door = spot([width / 2 - 0.6, 0, 0.6], -Math.PI / 2);
+    props.door = space.userData.mount(door({}), 'right', depth / 2 + 0.6, 0);
+    spots.center = spot([1.5, 0, 1.4], Math.PI);
+    noShadow(group);
+    return { group, room: space, bounds: space.userData.bounds, spots, props, focus: V(0, 1.1, -1) };
+  }
+
+  // An empty room to furnish yourself with the props. Anything placed in it can be walked to or
+  // sat on by its id.
   function emptyRoom({ brand = null, width = 9, depth = 8 } = {}) {
     const space = room({ width, depth });
     const group = new THREE.Group();
     group.add(space);
     const props = {};
     if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width / 2, 2.2);
-    return { group, room: space, bounds: space.userData.bounds, spots: { center: spot([0, 0, 0], Math.PI) }, props, focus: V(0, 1.1, 0) };
+    const spots = {
+      center: spot([0, 0, 0], Math.PI),
+      back: spot([0, 0, -depth / 2 + 1.2], 0),
+      front: spot([0, 0, depth / 2 - 1.2], Math.PI),
+      left: spot([-width / 2 + 1.2, 0, 0], Math.PI / 2),
+      right: spot([width / 2 - 1.2, 0, 0], -Math.PI / 2),
+      door: spot([width / 2 - 0.6, 0, depth / 2 - 1.4], -Math.PI / 2),
+    };
+    props.door = space.userData.mount(door({}), 'right', depth - 1.4, 0);
+    return { group, room: space, bounds: space.userData.bounds, spots, props, focus: V(0, 1.1, 0) };
   }
 
-  const SETS = { podcastStudio, office, cafe, room: emptyRoom };
+  const SETS = { podcastStudio, office, cafe, shop, reception, room: emptyRoom };
 
-  return { room, ...PROPS, PROPS, SETS, podcastStudio, office, cafe, emptyRoom };
+  return { room, ...PROPS, PROPS, SETS, podcastStudio, office, cafe, shop, reception, emptyRoom };
 }

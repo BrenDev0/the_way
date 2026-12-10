@@ -35,6 +35,7 @@ from src.projects.domain import ProjectFile
 from . import (
     compose,
     config,
+    motion_plan,
     music,
     overlay,
     scene_plan,
@@ -332,7 +333,8 @@ _SCRIPT_TEXT = re.compile(r"\.(textContent|innerText|innerHTML)\s*=(?!=)(?!\s*(?
 
 
 def _scene_page(
-    html: str | None, plan: Any, theme: str | None, seconds: float, spans: list[tuple[float, float]] | None
+    html: str | None, plan: Any, theme: str | None, seconds: float, spans: list[tuple[float, float]] | None,
+    pictures: dict[str, str] | None = None,
 ) -> str:
     """The page to render: the html given, or the page that plays the plan. Raises ValueError with
     what to fix."""
@@ -343,10 +345,20 @@ def _scene_page(
             raise ValueError("give the scene: a plan (see ReadVideoTheme) or html")
         return str(html)
     if not theme:
-        raise ValueError("a plan is played by a theme: pass theme (blocks, anime or neon)")
+        raise ValueError("a plan is played by a theme: pass theme (blocks, anime, neon or brand)")
+    if theme == "brand":
+        if wrong := motion_plan.problems(plan, float(seconds), spans):
+            raise ValueError(wrong)
+        return motion_plan.page(plan, float(seconds), pictures)
     if wrong := scene_plan.problems(plan, float(seconds), spans):
         raise ValueError(wrong)
     return scene_plan.page(plan, float(seconds))
+
+
+def _rubric(plan: Any, theme: str | None) -> str:
+    if plan is None:
+        return ""
+    return motion_plan.RUBRIC if theme == "brand" else scene_plan.RUBRIC
 
 
 def _spans(board: Any) -> list[tuple[float, float]] | None:
@@ -406,7 +418,7 @@ def _describe_scene(project: str, output_path: str, **_: Any) -> str:
     return f"generar un video con código en {project}: {_mp4(output_path)}"
 
 
-THEME_LABELS = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro"}
+THEME_LABELS = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro", "brand": "Marca"}
 
 
 def _preview_scene(
@@ -1044,6 +1056,31 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             aspect_ratio,
         )
 
+    async def plan_pictures(target: Any, plan: Any, theme: str | None) -> dict[str, str] | str:
+        """The pictures a motion plan names, as data addresses its page can draw (it has no network),
+        or what to tell the agent."""
+        if theme != "brand":
+            return {}
+        found: dict[str, str] = {}
+        size = 0
+        for path in motion_plan.image_paths(plan):
+            try:
+                source, inner = await files.source(target, path)
+                _, data = await files.read_bytes(source, inner, limit=config.MAX_IMAGE_BYTES)
+            except (NotFoundError, ValidationError) as exc:
+                return (
+                    f"the plan's picture '{path}' cannot be read ({exc.message}). Give a picture of the project, "
+                    "or project:<name>/<path>."
+                )
+            try:
+                found[path] = motion_plan.inline_picture(data, PurePosixPath(inner).name)
+            except ValueError as exc:
+                return f"the plan's picture '{path}' cannot be used: {exc}."
+            size += len(found[path])
+            if size > motion_plan.PICTURE_BUDGET:
+                return "the plan's pictures are too large together: use fewer or smaller ones."
+        return found
+
     async def scene_follows_storyboard(
         project: str, storyboard_path: str = "", seconds: float = 0, aspect_ratio: str = "16:9",
         theme: str | None = None, html: str | None = None, plan: Any = None, **_: Any,
@@ -1076,11 +1113,14 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         overwrite: bool = False,
     ) -> str | ToolOutput:
         board = await approved_storyboard(files, project, storyboard_path)
+        target = await files.project(project)
+        pictures = await plan_pictures(target, plan, theme)
+        if isinstance(pictures, str):
+            return pictures
         try:
-            page = _scene_page(html, plan, theme, seconds, _spans(board))
+            page = _scene_page(html, plan, theme, seconds, _spans(board), pictures)
         except ValueError as exc:
             return f"{exc}"
-        target = await files.project(project)
         wanted = output_path
         if ref := html_images.project_ref(wanted):
             wanted = ref[1]
@@ -1110,11 +1150,10 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             logger.warning("A scene could not be rendered for %s/%s: %s", target.name, path, exc)
             return f"The scene could not be rendered: {exc}. Fix the code and call again."
         saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
-        return await look_scene(
-            made,
-            f"Saved {target.name}/{path}: {width}x{height}, {seconds:g}s at {fps} fps, no sound, {saved.size_bytes:,} bytes",
-            board if isinstance(board, dict) else None,
-        )
+        said = f"Saved {target.name}/{path}: {width}x{height}, {seconds:g}s at {fps} fps, no sound, {saved.size_bytes:,} bytes"
+        if theme == "brand" and (voice := motion_plan.voice_lines(plan)):
+            said += ". The plan has a voice: add it with AddVoiceoverToVideo, lines=" + json.dumps(voice, ensure_ascii=False)
+        return await look_scene(made, said, board if isinstance(board, dict) else None)
 
     async def draw_storyboard(
         project: str,
@@ -1139,8 +1178,11 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         labels = [storyboard.picture_label(n, start, end) for n, (start, end) in enumerate(spans, start=1)]
         columns = 6 if aspect_ratio in ("9:16", "3:4") else 3
         if kind == "code":
+            pictures = await plan_pictures(target, plan, theme)
+            if isinstance(pictures, str):
+                return pictures
             try:
-                page = _scene_page(html, plan, theme, spans[-1][1], spans)
+                page = _scene_page(html, plan, theme, spans[-1][1], spans, pictures)
             except ValueError as exc:
                 return f"{exc}"
         try:
@@ -1166,7 +1208,7 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         return ToolOutput(
             text=(
                 f"Saved {target.name}/{wanted} ({saved.size_bytes:,} bytes): {len(shots)} pictures, one per shot. "
-                f"{STORYBOARD_PICTURES_CHECKLIST} {scene_plan.RUBRIC if plan is not None else ''} "
+                f"{STORYBOARD_PICTURES_CHECKLIST} {_rubric(plan, theme)} "
                 "When they are right, call CreateStoryboard with "
                 f"pictures_path='{wanted}'."
             ),

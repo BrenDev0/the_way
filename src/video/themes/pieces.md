@@ -12,7 +12,7 @@ Words in the world
 
 People
 - person({ shirt, pants, skin, hair, shoes, height = 1.75, headphones }) -> a figure standing at its feet, facing +z, with jointed arms and legs and a face. Its userData, called every frame after reset(): pose(phase, amount) walks (walkPath does it for you), sit(amount, seatHeight), talk(t, energy), listen(t, amount), nod(t, amount), laugh(t, amount), wave(t, amount), point(worldPoint, amount), reach(worldPoint, amount), type(t, amount), carry(amount), restHands(amount), lookAt(worldPoint, amount 0..1); eyes(), chest() and hand('left'|'right') give world positions and the hand to attach things to.
-- Indoors: podcastStudio, office, cafe, room({ width, depth }) and the props a scene plan uses (table, desk, chair, sofa, counter, shelf, plant, monitor, laptop, microphone, mug, acousticPanels, wallSign(text), poster, onAirLight, clock, printer, coffeeMachine...) are exported from 'theme' too, with the same options as in a plan.
+- Indoors: podcastStudio, office, cafe, shop, reception, room({ width, depth }) and the props a scene plan uses (table, desk, chair, sofa, counter, shelf, plant, monitor, laptop, microphone, mug, acousticPanels, wallSign(text), poster, onAirLight, clock, printer, coffeeMachine...) are exported from 'theme' too, with the same options as in a plan.
 - walkPath(who, t, [[x, z], ...], { start = 0, speed = 1.3 }) walks them along the points from second `start`, facing the way they go, feet in step with the ground; before `start` they stand at the first point and after the end at the last. It returns { x, z, done }. To stop and walk on, call it twice with two paths and two starts (see the example). A normal walk is 1.2-1.8 units a second.
 
 Camera (call one of these every frame, before stage.render())

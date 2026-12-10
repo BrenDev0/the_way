@@ -3,80 +3,18 @@
   "aspect_ratio": "9:16",
   "seconds": 10,
   "plan": {
-    "set": {
-      "kind": "street",
-      "shops": [
-        {
-          "sign": "Soullens Studios",
-          "side": "left"
-        }
-      ]
-    },
-    "actors": [
-      {
-        "id": "eva",
-        "at": "start",
-        "look": {
-          "shirt": "#2fd3ff"
-        }
-      }
-    ],
+    "set": { "kind": "street", "shops": [ { "sign": "Soullens Studios", "side": "left" } ] },
+    "actors": [ { "id": "eva", "at": [-4.5, -3], "yaw": 180, "look": { "shirt": "#2fd3ff" } } ],
     "actions": [
-      {
-        "do": "walk",
-        "who": "eva",
-        "dest": "shop1",
-        "from": 0,
-        "to": 6.0
-      },
-      {
-        "do": "look",
-        "who": "eva",
-        "at": "shop1",
-        "from": 4.5,
-        "to": 7.0
-      },
-      {
-        "do": "walk",
-        "who": "eva",
-        "dest": "shop1Inside",
-        "via": [
-          "shop1Door"
-        ],
-        "from": 7.0,
-        "to": 9.5
-      }
+      { "do": "walk", "who": "eva", "dest": "shop1", "from": 0, "to": 6.5 },
+      { "do": "look", "who": "eva", "at": "shop1", "from": 4.5, "to": 7.0 },
+      { "do": "walk", "who": "eva", "dest": "shop1Inside", "via": ["shop1Door"], "from": 7.0, "to": 9.5 }
     ],
     "shots": [
-      {
-        "from": 0,
-        "to": 3.5,
-        "type": "follow",
-        "of": "eva",
-        "side": "right",
-        "move": "static"
-      },
-      {
-        "from": 3.5,
-        "to": 6.5,
-        "type": "medium",
-        "of": "eva",
-        "move": "truckLeft"
-      },
-      {
-        "from": 6.5,
-        "to": 8.0,
-        "type": "sign",
-        "of": "shop1",
-        "move": "pushIn"
-      },
-      {
-        "from": 8.0,
-        "to": 10,
-        "type": "wide",
-        "of": "shop1",
-        "move": "pushIn"
-      }
+      { "from": 0, "to": 3.5, "type": "follow", "of": "eva", "side": "right", "move": "static" },
+      { "from": 3.5, "to": 6.5, "type": "medium", "of": "eva", "move": "truckLeft" },
+      { "from": 6.5, "to": 8.0, "type": "sign", "of": "shop1", "move": "pushIn" },
+      { "from": 8.0, "to": 10, "type": "wide", "of": "shop1", "move": "pushIn" }
     ]
   }
 }

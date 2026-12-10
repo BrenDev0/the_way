@@ -259,7 +259,9 @@ def test_every_theme_has_its_module_its_guide_and_a_place_in_the_schema():
     for key in themes.KEYS:
         assert library(f"{motion_config.THEME_BASE}{key}.js") is not None
         guide = themes.guide(key)
-        assert "createStage" in guide and "renderFrame" in guide and f"THEME {key}" in guide
+        assert f"THEME {key}" in guide
+        if key != "brand":
+            assert "createStage" in guide and "renderFrame" in guide
     assert library(f"{motion_config.THEME_BASE}common.js") is not None
     assert set(RenderCodeVideo.model_json_schema()["properties"]["theme"]["anyOf"][0]["enum"]) == set(themes.KEYS)
 

@@ -1,0 +1,16 @@
+{
+  "theme": "brand",
+  "about": "A fitness coach's tips post: three habits, one result, and the plan to join.",
+  "aspect_ratio": "1:1",
+  "seconds": 14.4,
+  "plan": {
+    "brand": { "name": "Move With Ana", "colors": { "background": "#102a2b", "text": "#fff7ec", "accent": "#ff7a59" }, "font": "sans" },
+    "look": "clean",
+    "scenes": [
+      { "from": 0, "to": 2.8, "kind": "hook", "text": "3 habits for stronger knees" },
+      { "from": 2.8, "to": 8.2, "kind": "list", "title": "Every day", "items": ["Walk backwards daily", "Strengthen your hips", "Sleep eight hours"] },
+      { "from": 8.2, "to": 11.0, "kind": "stat", "value": "87%", "label": "less knee pain" },
+      { "from": 11.0, "to": 14.4, "kind": "cta", "text": "Join my 4-week plan", "action": "Link in bio" }
+    ]
+  }
+}

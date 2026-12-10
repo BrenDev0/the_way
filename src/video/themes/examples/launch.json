@@ -1,0 +1,17 @@
+{
+  "theme": "brand",
+  "about": "A software launch post: the promise, a before and after, one number, a customer's words, and where to start.",
+  "aspect_ratio": "16:9",
+  "seconds": 16.5,
+  "plan": {
+    "brand": { "name": "Plano", "colors": { "background": "#0b1220", "text": "#eef2ff", "accent": "#3f5bff" }, "font": "sans" },
+    "look": "bold",
+    "scenes": [
+      { "from": 0, "to": 2.8, "kind": "hook", "text": "Invoices that send themselves", "em": ["themselves"] },
+      { "from": 2.8, "to": 6.8, "kind": "compare", "before": { "label": "Before", "text": "Chasing late payments" }, "after": { "label": "After", "text": "Paid in two days" } },
+      { "from": 6.8, "to": 9.6, "kind": "stat", "value": "2x", "label": "faster payouts" },
+      { "from": 9.6, "to": 13.8, "kind": "quote", "text": "It paid for itself in a month.", "by": "Dana, bakery owner" },
+      { "from": 13.8, "to": 16.5, "kind": "cta", "text": "Start free today", "action": "Try it free" }
+    ]
+  }
+}

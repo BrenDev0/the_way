@@ -13,7 +13,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smooth = (x) => THREE.MathUtils.smootherstep(clamp01(x), 0, 1);
 const fail = (message) => { throw new Error(`scene plan: ${message}`); };
 
-const ACTIONS = ['sit', 'stand', 'walk', 'talk', 'listen', 'conversation', 'nod', 'laugh', 'wave', 'point', 'look', 'type', 'reach', 'pickUp', 'carry', 'print', 'open'];
+const ACTIONS = ['sit', 'stand', 'walk', 'talk', 'listen', 'conversation', 'nod', 'laugh', 'wave', 'point', 'look', 'type', 'reach', 'pickUp', 'carry', 'print', 'open', 'give'];
 
 export function play(plan, { pieces, createStage, style }) {
   if (!plan || typeof plan !== 'object') fail('the plan must be an object');
@@ -52,11 +52,23 @@ export function play(plan, { pieces, createStage, style }) {
   scene.add(set.group);
   const things = { ...set.props };
 
-  // a place: a spot's name, [x, z] or [x, y, z]
+  // a thing as a place: the seat of a chair, stool or sofa, or the floor in front of anything else
+  const standAt = (object) => {
+    object.updateMatrixWorld(true);
+    const data = object.userData ?? {};
+    const seat = data.seat ?? data.seats?.[0];
+    if (seat) return { position: object.localToWorld(seat.clone()), yaw: object.rotation.y, seat: object };
+    const size = new THREE.Box3().setFromObject(object).getSize(V());
+    const yaw = object.rotation.y;
+    const front = object.position.clone().add(V(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(size.z / 2 + 0.7));
+    return { position: front.setY(0), yaw: yaw + Math.PI };
+  };
+
+  // a place: a spot's name, a thing's name, [x, z] or [x, y, z]
   const where = (place, label) => {
     if (typeof place === 'string') {
-      const found = set.spots[place];
-      if (!found) fail(`${label}: no spot '${place}'. Spots: ${Object.keys(set.spots).join(', ')}`);
+      const found = set.spots[place] ?? (things[place] && standAt(things[place]));
+      if (!found) fail(`${label}: no spot or thing '${place}'. Spots: ${Object.keys(set.spots).join(', ')}; things: ${Object.keys(things).join(', ') || 'none'}`);
       return found;
     }
     if (Array.isArray(place) && (place.length === 2 || place.length === 3)) {
@@ -131,9 +143,8 @@ export function play(plan, { pieces, createStage, style }) {
       const start = a.from + standUp;
       const speed = a.speed ?? (a.to > start ? Math.max(0.6, Math.min(2.2, length / Math.max(0.3, a.to - start))) : 1.3);
       const destination = where(stops.at(-1), `walk ${a.index + 1}`);
-      actor.walks.push({ start, points, speed, end: { position: V(points.at(-1)[0], 0, points.at(-1)[1]), yaw: destination.yaw }, finish: start + length / speed, standUp });
+      actor.walks.push({ start, points, speed, end: { position: V(points.at(-1)[0], 0, points.at(-1)[1]), yaw: destination.yaw }, finish: start + length / speed, standUp, seat: destination.seat ?? null });
       if (standUp) actor.sits.push({ at: a.from, seated: false });
-      if (destination.seat) actor.pendingSeat = destination.seat;
     }
     if ((a.do === 'print' || a.do === 'open') && !things[a.what]) fail(`action ${a.index + 1} (${a.do}): no thing '${a.what}'. Things: ${Object.keys(things).join(', ')}`);
     if (a.do === 'sit') actors[a.who].sits.push({ at: a.from, seated: true, seat: a.seat ? where(a.seat, `sit ${a.index + 1}`).seat : null });
@@ -143,7 +154,18 @@ export function play(plan, { pieces, createStage, style }) {
       const held = thing.userData?.stack ?? thing;
       actors[a.who].holding.push({ at: a.from + 0.6, object: held, thing });
     }
+    if (a.do === 'give') {
+      const giver = actors[a.who];
+      const receiver = actors[a.at] ?? fail(`give ${a.index + 1}: say who gets it with at: a person. People: ${Object.keys(actors).join(', ')}`);
+      const moment = (a.from + a.to) / 2;
+      const object = a.what
+        ? (things[a.what]?.userData?.stack ?? things[a.what] ?? fail(`give ${a.index + 1}: no thing '${a.what}'. Things: ${Object.keys(things).join(', ')}`))
+        : giver.holding.filter((h) => h.at <= moment).at(-1)?.object ?? fail(`give ${a.index + 1}: ${a.who} holds nothing; pickUp first or say what`);
+      giver.holding.push({ at: moment, object: null });
+      receiver.holding.push({ at: moment, object });
+    }
   }
+  for (const actor of Object.values(actors)) actor.holding.sort((x, y) => x.at - y.at);
 
   function actorSeatedAt(actor, t) {
     let seated = actor.startsSeated;
@@ -181,7 +203,14 @@ export function play(plan, { pieces, createStage, style }) {
   const director = createDirector(stage, { bounds: set.bounds, front: 0 });
 
   // ---- every frame ------------------------------------------------------------------------
+  const homes = new Map();
   window.renderFrame = (t) => {
+    const heldBy = new Map();
+    for (const [id, actor] of Object.entries(actors)) {
+      const now = actor.holding.filter((h) => h.at <= t).at(-1);
+      actor.held = now?.object ? now : null;
+      if (actor.held) heldBy.set(now.object, id);
+    }
     for (const [id, actor] of Object.entries(actors)) {
       const { who } = actor;
       const u = who.userData;
@@ -210,7 +239,8 @@ export function play(plan, { pieces, createStage, style }) {
         }
       }
       const seated = walking ? 0 : seatedAmount(actor, t);
-      if (seated > 0) u.sit(seated, (actor.seat ?? actor.pendingSeat)?.userData?.seatHeight ?? 0.47);
+      const seatNow = walk && t >= walk.start ? walk.seat ?? actor.seat : actor.seat;
+      if (seated > 0) u.sit(seated, seatNow?.userData?.seatHeight ?? 0.47);
       if (walking) u.pose(((t - walk.start) * walk.speed / 1.3) * Math.PI, 1);
 
       // what they do with their hands and face, most important last
@@ -219,7 +249,7 @@ export function play(plan, { pieces, createStage, style }) {
       for (const a of actions) {
         if (!active(a, t)) continue;
         const k = fadeIn(a, t);
-        const mine = a.who === id || (a.do === 'conversation' && a.between.includes(id));
+        const mine = a.who === id || (a.do === 'conversation' && a.between.includes(id)) || (a.do === 'give' && a.at === id);
         if (!mine) continue;
         switch (a.do) {
           case 'talk': u.talk(t, (a.energy ?? 1) * (walking ? 0.5 : 1) * k); handsBusy = true; if (a.at) gaze = pointOf(a.at, 'talk')(); break;
@@ -238,6 +268,13 @@ export function play(plan, { pieces, createStage, style }) {
           case 'wave': u.wave(t, k); handsBusy = true; break;
           case 'point': u.point(pointOf(a.at, 'point')(), k); handsBusy = true; gaze = pointOf(a.at, 'point')(); break;
           case 'look': gaze = pointOf(a.at, 'look')(); break;
+          case 'give': {
+            const other = actors[a.who === id ? a.at : a.who].who.userData;
+            u.reach(other.chest(), k);
+            handsBusy = true;
+            gaze = other.eyes();
+            break;
+          }
           case 'type': u.type(t, k); handsBusy = true; break;
           case 'reach': u.reach(pointOf(a.at, 'reach')(), k); handsBusy = true; gaze = pointOf(a.at, 'reach')(); break;
           case 'pickUp': {
@@ -251,15 +288,9 @@ export function play(plan, { pieces, createStage, style }) {
         }
       }
       // anything they hold goes to their hands
-      const held = actor.holding.filter((h) => h.at <= t).at(-1);
-      for (const h of actor.holding) {
-        if (h === held || !h.home) continue;
-        if (h.object.parent !== h.home) h.home.add(h.object);
-        h.object.position.copy(h.place);
-        h.object.rotation.set(0, 0, 0);
-      }
+      const held = actor.held;
       if (held) {
-        if (!held.home) { held.home = held.object.parent; held.place = held.object.position.clone(); }
+        if (!homes.has(held.object)) homes.set(held.object, { parent: held.object.parent, place: held.object.position.clone() });
         const hand = u.hand('right');
         if (held.object.parent !== hand) hand.add(held.object);
         held.object.position.set(-0.12, -0.02, 0.12);
@@ -273,6 +304,12 @@ export function play(plan, { pieces, createStage, style }) {
         gaze = who.position.clone().add(V(Math.sin(yaw) * 3, 1.5, Math.cos(yaw) * 3));
       }
       if (gaze) u.lookAt(gaze, 0.9);
+    }
+    for (const [object, home] of homes) {
+      if (heldBy.has(object)) continue;
+      if (object.parent !== home.parent) home.parent.add(object);
+      object.position.copy(home.place);
+      object.rotation.set(0, 0, 0);
     }
     // things that move on their own: a printer printing, a door opening
     for (const a of actions) {

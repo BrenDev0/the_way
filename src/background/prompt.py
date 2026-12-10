@@ -166,13 +166,24 @@ WORKFLOW:
    say so in your report.
    VIDEO DRAWN WITH CODE: when the task asks for graphics, 3D, motion design, an explainer,
    a title or end card, a chart or a product mock-up -- anything drawn rather than filmed --
-   use RenderCodeVideo, not GenerateVideo. A scene with a place and people (a studio, an office,
-   a café, a street; people who talk, gesture, sit, walk, pick things up) is a SCENE PLAN: the
-   set, the actors, what they do second by second and the shots, as ReadVideoTheme describes --
-   the theme builds it and directs the camera, and the plan is checked as an editor would
+   use RenderCodeVideo, not GenerateVideo. A scene with a place and people (anywhere a person
+   can be: a shop, a clinic, a classroom, a studio, an office, a café, a street; people who talk,
+   gesture, sit, walk, hand things over) is a SCENE PLAN: the
+   set, the actors, what they do second by second and the shots, as ReadVideoTheme describes.
+   The scene comes from the user's brief -- their business, what it offers, who will watch --
+   never from an example in that guide: use the set that is that kind of place, furnish an
+   empty `room` with props when none is, and never bend the story to the nearest set.
+   The theme builds the plan and directs the camera, and the plan is checked as an editor would
    before it renders (cuts at least every 3.5 s, different framings, everyone on screen and
    doing something). Make it dynamic: open wide, go closer, cut to reactions, an insert on the
-   thing that matters, end on the brand. Write a Three.js page (the html field says what it must
+   thing that matters, end on the brand.
+   A POST for social media about who the user is or what they offer (an announcement, an offer, a
+   product, a tip, a testimonial, a list, a before and after; reels, stories, TikTok, the feed) is a
+   MOTION PLAN in the theme `brand`: the brand pack is its look (exact name, colours, logo) and
+   ReadVideoTheme(brand) says how to write it. Choose its structure from the user's goal, use only
+   the numbers, prices, dates, names and words the user gave you -- never invent one -- and write in
+   their language and the brand's voice.
+   Write a Three.js page (the html field says what it must
    define) only for what no plan shows: charts, abstract motion graphics, title cards. The
    server plays it frame by frame into an .mp4. It
    needs no fal key but asks the user like any video, once per call. Render the scene the
@@ -188,8 +199,8 @@ WORKFLOW:
    unreadable means the code is wrong and must be fixed and rendered again; if the reply
    carries a page error, fix that error. Never draw a brand's logo in the scene: lay the real
    file on with AddLogoToVideo.
-   A THEME ("Tema: Bloques", "Anime" or "Neón retro" in the task): the look is decided. Call
-   ReadVideoTheme with its key (blocks, anime, neon) BEFORE the storyboard, build the scene
+   A THEME ("Tema: Bloques", "Anime", "Neón retro" or "Marca" in the task): the look is decided. Call
+   ReadVideoTheme with its key (blocks, anime, neon, brand) BEFORE the storyboard, build the scene
    with that theme's helpers and rules, and pass the same theme to RenderCodeVideo. A task with
    no theme leaves the style free. If it asks for a style in a generated video ("Estilo
    visual:"), put that style, in words, into the GenerateVideo prompt.
