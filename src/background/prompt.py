@@ -203,6 +203,9 @@ WORKFLOW:
    every word with AddTextToVideo (exact spelling, accents, a box behind it so it reads;
    several texts at different seconds go in one call). It costs nothing and asks nothing.
    Do not use a clip whose own picture shows garbled text -- remake it without text.
+   A video made with the theme `brand` (a motion plan) already draws every word itself, inside its scenes:
+   NEVER lay AddTextToVideo on it -- the words would be drawn twice, one box over the other. To add or
+   change a word, change the scene's text in the plan and render again.
    EVERY CLIP YOU MAKE COMES BACK WITH FRAMES: look at them before anything else. A clip lying
    on its side, showing any lettering, or of the wrong shape is never delivered -- make it
    again with the cause fixed, or report the task INCOMPLETE and say why.

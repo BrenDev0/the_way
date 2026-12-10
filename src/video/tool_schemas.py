@@ -177,6 +177,8 @@ class AddTextToVideo(BaseModel):
     accents. One call can put several pieces of text on one clip at different seconds (a
     title, then a caption, then a closing line); do it in one call, because each call
     re-encodes the clip. It costs nothing and the sound is kept as it is.
+    Not for a video made with the brand theme (a motion plan): it draws its own words, and these
+    would be drawn over them -- change the plan's text and render again instead.
 
     For text on a still picture use AddTextToImage."""
 

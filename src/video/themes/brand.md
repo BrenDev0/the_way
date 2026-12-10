@@ -44,6 +44,7 @@ What the editor requires (stated before it renders, with what to fix)
 PICTURES, VOICE AND MUSIC
 - A product scene needs a real picture in the project: the one the user gave you, or one made with GenerateImages. Never fake a product with shapes.
 - Give the logo in brand.logo (the pack's logo.svg works) or the name is written in the brand's font.
+- The words on screen are drawn by the theme, scene by scene: never add them again with AddTextToVideo (they would be drawn twice, one over the other). To change a word, change the plan and render again.
 - The rendered video is silent. When scenes have `say`, the reply of RenderCodeVideo lists those lines with their start seconds: pass them to AddVoiceoverToVideo; then the music with AddMusicToVideo.
 - 9:16 for reels, stories and TikTok (text stays out of the top 11% and the bottom 22%, where the apps draw their buttons), 1:1 for the feed, 16:9 for YouTube and LinkedIn. The same plan fits all three.
 - This theme draws motion graphics. For real footage use GenerateVideo, and for people in a place use a scene plan in another theme.
