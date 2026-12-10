@@ -275,3 +275,26 @@ async def test_a_storyboard_is_drawn_from_a_motion_plan(frames, monkeypatch):
 
     text = said.text if hasattr(said, "text") else said
     assert "Saved Campana/post-storyboard.jpg" in text and "stop the thumb" in text
+
+
+async def test_a_redrawn_storyboard_says_when_nothing_changed(frames, monkeypatch):
+    plan = with_product()
+    draw = tools(FakeFiles(stored={"Campana/bag.png": png()}), FakeMotion())["DrawStoryboard"]
+    sheets = [b"one", b"one", b"two"]
+
+    async def stills(*_a, **_k):
+        return sheets.pop(0)
+
+    monkeypatch.setattr("src.video.tools._scene_pictures", stills)
+    args = {
+        "project": "Campana", "kind": "code", "aspect_ratio": "9:16", "theme": "brand", "plan": plan, "path": "post-storyboard.jpg",
+        "shots": [{"start_seconds": a["from"], "end_seconds": a["to"]} for a in plan["scenes"]],
+    }
+    texts = []
+    for _ in range(3):
+        said = await draw.handler(**args)
+        texts.append(said.text if hasattr(said, "text") else said)
+
+    assert "IDENTICAL TO THE PREVIOUS" not in texts[0]
+    assert "IDENTICAL TO THE PREVIOUS" in texts[1]
+    assert "IDENTICAL TO THE PREVIOUS" not in texts[2]

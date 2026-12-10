@@ -503,7 +503,7 @@ export function interiorKit(style, { block, signText, person }) {
 
   // Two (or more) people across a desk with microphones on arms, headphones, screens, sound panels
   // and the brand's sign on the wall behind them, an ON-AIR style light, a shelf, plants.
-  function podcastStudio({ brand = null, people = 2, width = 8, depth = 7 } = {}) {
+  function podcastStudio({ brand = null, sign = null, people = 2, width = 8, depth = 7 } = {}) {
     const space = room({ width, depth, window: 'right' });
     const group = new THREE.Group();
     group.add(space);
@@ -531,7 +531,7 @@ export function interiorKit(style, { block, signText, person }) {
       group.add(at(mug({ color: P.goods[i + 1] }), base.x * 0.4 + 0.15, deskTop, -0.25));
     });
     props.panels = space.userData.mount(acousticPanels({ columns: 6, rows: 2 }), 'back', width / 2, 1.0);
-    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width / 2, 2.25);
+    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17), ...sign }), 'back', width / 2, 2.25);
     props.onAir = space.userData.mount(onAirLight({}), 'back', width - 1.0, 2.35);
     props.shelf = space.userData.mount(shelf({}), 'left', 1.6, 0, 0.2);
     props.plant = at(plant({}), width / 2 - 0.6, 0, -depth / 2 + 0.6);
@@ -550,7 +550,7 @@ export function interiorKit(style, { block, signText, person }) {
 
   // An office: desks with screens, a copier against the wall with room to stand at it, plants,
   // shelves, a window, and the brand on the wall.
-  function office({ brand = null, width = 10, depth = 8 } = {}) {
+  function office({ brand = null, sign = null, width = 10, depth = 8 } = {}) {
     const space = room({ width, depth, window: 'left' });
     const group = new THREE.Group();
     group.add(space);
@@ -574,7 +574,7 @@ export function interiorKit(style, { block, signText, person }) {
     props.door = space.userData.mount(door({}), 'right', depth / 2 + 0.8, 0);
     spots.window = spot([-width / 2 + 1.2, 0, 0.5], -Math.PI / 2);
     spots.center = spot([1.5, 0, 1.6], Math.PI);
-    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width * 0.38, 2.15);
+    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17), ...sign }), 'back', width * 0.38, 2.15);
     props.shelf = space.userData.mount(shelf({ seed: 9 }), 'back', 1.2, 0, 0.2);
     group.add(at(plant({}), width / 2 - 0.5, 0, depth / 2 - 1.5));
     group.add(at(plant({ height: 1.4 }), -width / 2 + 0.5, 0, -depth / 2 + 0.5));
@@ -586,7 +586,7 @@ export function interiorKit(style, { block, signText, person }) {
 
   // A café: a counter with a coffee machine, stools, small tables, hanging lights, a menu of
   // pictures (no words) and the brand on the wall.
-  function cafe({ brand = null, width = 10, depth = 8 } = {}) {
+  function cafe({ brand = null, sign = null, width = 10, depth = 8 } = {}) {
     const space = room({ width, depth, window: 'left', lights: false });
     const group = new THREE.Group();
     group.add(space);
@@ -609,7 +609,7 @@ export function interiorKit(style, { block, signText, person }) {
       group.add(at(mug({ color: P.goods[(i + 2) % P.goods.length] }), x + 0.15, 0.75, z));
     });
     for (const x of [-2.8, 0.2, 1.5]) group.add(at(pendantLight({}), x, 3.2, x === 1.5 ? -depth / 2 + 1.3 : 0.4));
-    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width * 0.65, 2.35);
+    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17), ...sign }), 'back', width * 0.65, 2.35);
     props.shelf = space.userData.mount(shelf({ seed: 3, height: 1.2 }), 'back', width * 0.65, 0.95, 0.2);
     space.userData.mount(poster({ seed: 2 }), 'right', depth * 0.5, 1.3);
     group.add(at(plant({ height: 1.3 }), -width / 2 + 0.6, 0, depth / 2 - 1.2));
@@ -623,7 +623,7 @@ export function interiorKit(style, { block, signText, person }) {
   // A shop: shelves of goods along the back wall, a counter with a screen, a display table with
   // boxes, a window and the brand over the counter. The clerk stands behind the counter, the
   // customer in front of it.
-  function shop({ brand = null, width = 10, depth = 8 } = {}) {
+  function shop({ brand = null, sign = null, width = 10, depth = 8 } = {}) {
     const space = room({ width, depth, window: 'left' });
     const group = new THREE.Group();
     group.add(space);
@@ -640,7 +640,7 @@ export function interiorKit(style, { block, signText, person }) {
     props.display = at(table({ width: 1.5, depth: 0.8 }), -2.6, 0, 0.6);
     group.add(props.display);
     [-0.45, 0, 0.45].forEach((x, i) => group.add(at(box({ width: 0.3, height: 0.25, depth: 0.3, color: P.goods[i % P.goods.length] }), -2.6 + x, 0.75, 0.6)));
-    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width * 0.78, 2.35);
+    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17), ...sign }), 'back', width * 0.78, 2.35);
     space.userData.mount(poster({ seed: 6 }), 'right', depth * 0.3, 1.3);
     group.add(at(plant({ height: 1.3 }), -width / 2 + 0.6, 0, depth / 2 - 1.2));
     spots.clerk = spot([2.5, 0, -2.5], 0);
@@ -656,7 +656,7 @@ export function interiorKit(style, { block, signText, person }) {
   // A reception: a long desk with a screen and forms, a waiting area with a sofa and a low table,
   // plants, a window and the brand on the wall. The receptionist sits behind the desk; visitors
   // stand in front of it or wait on the sofa.
-  function reception({ brand = null, width = 10, depth = 8 } = {}) {
+  function reception({ brand = null, sign = null, width = 10, depth = 8 } = {}) {
     const space = room({ width, depth, window: 'right' });
     const group = new THREE.Group();
     group.add(space);
@@ -676,7 +676,7 @@ export function interiorKit(style, { block, signText, person }) {
     group.add(at(mug({ color: P.goods[2] }), -2.9, 0.45, 1.2));
     spots.wait1 = spot(props.sofa.localToWorld(props.sofa.userData.seats[0].clone()), Math.PI / 2, { seat: props.sofa });
     spots.wait2 = spot(props.sofa.localToWorld(props.sofa.userData.seats[1].clone()), Math.PI / 2, { seat: props.sofa });
-    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width / 2, 2.4);
+    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17), ...sign }), 'back', width / 2, 2.4);
     props.shelf = space.userData.mount(shelf({ seed: 8 }), 'back', width * 0.85, 0, 0.2);
     space.userData.mount(clock({}), 'back', width * 0.25, 2.4);
     group.add(at(plant({ height: 1.4 }), width / 2 - 0.5, 0, depth / 2 - 1.5));
@@ -692,12 +692,12 @@ export function interiorKit(style, { block, signText, person }) {
 
   // An empty room to furnish yourself with the props. Anything placed in it can be walked to or
   // sat on by its id.
-  function emptyRoom({ brand = null, width = 9, depth = 8 } = {}) {
+  function emptyRoom({ brand = null, sign = null, width = 9, depth = 8 } = {}) {
     const space = room({ width, depth });
     const group = new THREE.Group();
     group.add(space);
     const props = {};
-    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17) }), 'back', width / 2, 2.2);
+    if (brand) props.sign = space.userData.mount(wallSign(brand, { width: Math.min(3.4, 0.4 + brand.length * 0.17), ...sign }), 'back', width / 2, 2.2);
     const spots = {
       center: spot([0, 0, 0], Math.PI),
       back: spot([0, 0, -depth / 2 + 1.2], 0),

@@ -79,6 +79,7 @@ export function kit(style) {
     mesh.position.set(at[0], at[1] + h / 2, at[2]);
     mesh.castShadow = style.shadows;
     mesh.receiveShadow = style.shadows;
+    mesh.userData.material = kind;
     return style.finish(mesh, color, kind);
   }
 

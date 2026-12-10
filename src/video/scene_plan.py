@@ -7,6 +7,7 @@ picture doing something, and names that exist."""
 
 import json
 import math
+import re
 from typing import Any
 
 # The names plan.js knows. Kept here so a plan is corrected before a render is spent on it; the
@@ -84,6 +85,31 @@ def _thing_names(kind: str, plan: dict[str, Any]) -> set[str]:
     return names | {str(p.get("id")) for p in plan.get("props") or [] if isinstance(p, dict)}
 
 
+SIGN_KEYS = ("background", "color", "border")
+MATERIALS = ("wall", "floor", "wood", "cloth", "metal", "trim", "leaves", "goods")
+_HEX6 = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def _paint_problems(label: str, colors: Any) -> list[str]:
+    if not isinstance(colors, dict) or not colors:
+        return [f"{label} must be {{ material: '#hex' }} with materials from {', '.join(MATERIALS)}"]
+    found = [f"{label}: '{name}' is not a material (use {', '.join(MATERIALS)})" for name in colors if name not in MATERIALS]
+    found += [f"{label}.{name} must be a hex colour like '#ff8a00'" for name, value in colors.items() if name in MATERIALS and not (isinstance(value, str) and _HEX6.fullmatch(value))]
+    return found
+
+
+def _sign_problems(look: Any) -> list[str]:
+    if not isinstance(look, dict) or not look:
+        return ["set.sign must be { background, color, border } with hex colours like '#ff8a00'"]
+    found = [f"set.sign.{key} is not a setting (use {', '.join(SIGN_KEYS)})" for key in look if key not in SIGN_KEYS]
+    found += [
+        f"set.sign.{key} must be a hex colour like '#ff8a00'"
+        for key, value in look.items()
+        if key in SIGN_KEYS and not (isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value))
+    ]
+    return found
+
+
 def problems(plan: Any, seconds: float, spans: list[tuple[float, float]] | None = None) -> str | None:
     """What is wrong with a plan, as one message to fix it by, or None. `spans` are the
     storyboard's shots: the plan's shots must be the same ones, so the pictures and the video agree."""
@@ -94,6 +120,18 @@ def problems(plan: Any, seconds: float, spans: list[tuple[float, float]] | None 
     kind = str(set_spec.get("kind", "room")) if isinstance(set_spec, dict) else ""
     if kind not in SETS:
         found.append(f"set.kind '{kind}' does not exist (sets: {', '.join(SETS)})")
+    if isinstance(set_spec, dict) and (look := set_spec.get("sign")) is not None:
+        found.extend(_sign_problems(look))
+    if isinstance(set_spec, dict) and (colors := set_spec.get("paint")) is not None:
+        found.extend(_paint_problems("set.paint", colors))
+    for n, item in enumerate(plan.get("paints") or [], start=1):
+        if not isinstance(item, dict) or not item.get("of"):
+            found.append(f"paints {n}: say which thing with of, and the colours: {{ of, wood: '#hex' }}")
+        else:
+            found.extend(_paint_problems(f"paints {n} ('{item['of']}')", {k: v for k, v in item.items() if k != "of"}))
+    for item in plan.get("props") or []:
+        if isinstance(item, dict) and item.get("paint") is not None:
+            found.extend(_paint_problems(f"prop '{item.get('id')}'.paint", item["paint"]))
     spots = _spot_names(kind, plan)
     things = _thing_names(kind, plan)
     actors = [a for a in plan.get("actors") or [] if isinstance(a, dict)]

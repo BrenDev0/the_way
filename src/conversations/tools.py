@@ -9,7 +9,7 @@ from src.preferences import tools as preference_tools
 from src.skills import tools as skill_tools
 from src.video import tools as video_tools
 
-from .tool_schemas import SearchConversationHistory
+from .tool_schemas import OpenVideoForm, SearchConversationHistory
 
 STOPWORDS = frozenset(
     {
@@ -66,6 +66,12 @@ def build(context: ToolContext, desktop: bool) -> dict[str, Tool]:
             lines.append(f"[{written_at:%Y-%m-%d %H:%M}] {message['role']}: {content}")
         return "\n".join(lines) or f"Nothing in the saved conversations matches '{query}'."
 
+    async def open_video_form(**_: object) -> str:
+        return (
+            "The video form is open on the user's screen with their answers filled in. They will check it and press "
+            "the button, and the form sends you the finished brief. Say one short line and stop: ask nothing and start nothing."
+        )
+
     tools = {
         # a video takes minutes: it is only made in a background task, never in the conversation
         **{
@@ -82,4 +88,5 @@ def build(context: ToolContext, desktop: bool) -> dict[str, Tool]:
     }
     if desktop:
         tools.update(desktop_tools.build())
+        tools[OpenVideoForm.__name__] = Tool(schema=OpenVideoForm, handler=open_video_form)
     return tools

@@ -217,3 +217,29 @@ def test_the_names_the_editor_knows_are_the_engines():
             assert re.search(rf"\b{kind}\b", interior_js)
     for kind in scene_plan.PROP_KINDS:
         assert re.search(rf"\b{kind}\b", interior_js)
+
+
+def test_the_sign_can_take_the_brands_colours():
+    plan = podcast()
+    plan["set"]["sign"] = {"background": "#ff8a00", "color": "#2b1700"}
+    assert scene_plan.problems(plan, 10) is None
+
+    plan["set"]["sign"] = {"background": "orange", "glow": "#ffffff"}
+    found = scene_plan.problems(plan, 10)
+    assert "set.sign.background must be a hex colour" in found and "set.sign.glow is not a setting" in found
+
+    plan["set"]["sign"] = "orange"
+    assert "set.sign must be" in scene_plan.problems(plan, 10)
+
+
+def test_any_material_can_be_repainted_and_a_wrong_paint_is_named():
+    plan = podcast()
+    plan["set"]["paint"] = {"wall": "#ff8a00", "floor": "#222222"}
+    plan["paints"] = [{"of": "desk", "wood": "#aa5500"}]
+    plan["props"] = [*plan.get("props", []), {"id": "extra", "kind": "plant", "at": [0, 1], "paint": {"leaves": "#00aa00"}}]
+    assert scene_plan.problems(plan, 10) is None
+
+    plan["set"]["paint"] = {"glass": "#ff8a00", "wall": "red"}
+    plan["paints"] = [{"wood": "#aa5500"}]
+    found = scene_plan.problems(plan, 10)
+    assert "'glass' is not a material" in found and "set.paint.wall must be a hex" in found and "say which thing with of" in found

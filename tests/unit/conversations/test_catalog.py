@@ -201,3 +201,14 @@ def test_the_conversation_is_told_to_start_a_task_for_a_video_and_not_to_promise
     assert "ALWAYS MADE IN A BACKGROUND TASK" in prompt.SYSTEM
     assert "several minutes" in prompt.SYSTEM
     assert "10 minutes" not in prompt.SYSTEM
+
+
+async def test_only_the_desktop_app_can_open_the_video_form():
+    desktop = conversation_tools.build(context(), desktop=True)
+    web = conversation_tools.build(context(), desktop=False)
+
+    assert "OpenVideoForm" in desktop and "OpenVideoForm" not in web
+    said = await desktop["OpenVideoForm"].handler(what="una oferta", shape="9:16")
+    assert "form is open" in said and "stop" in said.lower()
+    schema = desktop["OpenVideoForm"].schema.model_json_schema()
+    assert schema.get("required") is None

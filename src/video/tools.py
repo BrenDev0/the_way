@@ -418,6 +418,13 @@ def _describe_scene(project: str, output_path: str, **_: Any) -> str:
     return f"generar un video con código en {project}: {_mp4(output_path)}"
 
 
+UNCHANGED_PICTURES = (
+    "THESE PICTURES ARE IDENTICAL TO THE PREVIOUS VERSION: nothing you changed shows on screen. If the user asked for "
+    "something to look different, the plan did not carry it -- find the field that does (ReadVideoTheme lists them) and "
+    "change the plan, or tell the user plainly that this cannot be changed yet and what can. Never write the change only "
+    "in the script's text, and never report as done a change that is not in the pictures. "
+)
+
 THEME_LABELS = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro", "brand": "Redes sociales"}
 
 
@@ -1204,10 +1211,15 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             return f"The sketches could not be made: {exc}"
         except ValueError as exc:
             return f"The scene could not be drawn: {exc}. Fix the code and call again."
+        try:
+            _, before = await files.read_bytes(target, wanted, limit=config.MAX_IMAGE_BYTES)
+        except (NotFoundError, ValidationError):
+            before = None
         saved = await files.write(target, wanted, sheet, overwrite=True, content_type="image/jpeg")
         return ToolOutput(
             text=(
                 f"Saved {target.name}/{wanted} ({saved.size_bytes:,} bytes): {len(shots)} pictures, one per shot. "
+                f"{UNCHANGED_PICTURES if before == sheet else ''}"
                 f"{STORYBOARD_PICTURES_CHECKLIST} {_rubric(plan, theme)} "
                 "When they are right, call CreateStoryboard with "
                 f"pictures_path='{wanted}'."

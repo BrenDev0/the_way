@@ -47,10 +47,26 @@ export function play(plan, { pieces, createStage, style }) {
   } else {
     const make = pieces.SETS[kind];
     if (!make) fail(`there is no set '${kind}'. Sets: ${Object.keys(pieces.SETS).join(', ')}, street`);
-    set = make({ brand: setSpec.brand ?? null, ...(setSpec.options ?? {}) });
+    set = make({ brand: setSpec.brand ?? null, sign: setSpec.sign ?? null, ...(setSpec.options ?? {}) });
   }
   scene.add(set.group);
   const things = { ...set.props };
+
+  // paint: { material: '#hex' } recolours every part of that material (wall, floor, wood, cloth, metal, trim, leaves, goods) in a set or a thing
+  const paint = (object, colors, label) => {
+    for (const [name, color] of Object.entries(colors ?? {})) {
+      let found = 0;
+      object.traverse((part) => {
+        if (part.userData?.material !== name || !part.material?.color) return;
+        part.material = part.material.clone();
+        part.material.color.set(color);
+        if (part.material.emissive && part.material.emissiveIntensity > 0) part.material.emissive.set(color);
+        found++;
+      });
+      if (!found) fail(`${label}: nothing is made of '${name}' to paint`);
+    }
+  };
+  paint(set.group, setSpec.paint, 'set.paint');
 
   // a thing as a place: the seat of a chair, stool or sofa, or the floor in front of anything else
   const standAt = (object) => {
@@ -93,7 +109,13 @@ export function play(plan, { pieces, createStage, style }) {
       object.rotation.y = item.yaw != null ? THREE.MathUtils.degToRad(item.yaw) : place.yaw ?? 0;
       scene.add(object);
     }
+    paint(object, item.paint, `prop '${item.id}'.paint`);
     things[item.id] = object;
+  }
+  // paints: [{ of: 'counter', wood: '#hex' }] recolours a thing the set already has
+  for (const entry of plan.paints ?? []) {
+    const { of, ...colors } = entry;
+    paint(things[of] ?? fail(`paints: no thing '${of}'. Things: ${Object.keys(things).join(', ')}`), colors, `paints '${of}'`);
   }
 
   // ---- people -----------------------------------------------------------------------------
