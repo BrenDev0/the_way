@@ -287,3 +287,14 @@ def test_without_a_motion_service_the_tools_are_not_offered_at_all():
     assert "RenderCodeVideo" not in offered and "ReadVideoTheme" not in offered
     assert "ComposeVideo" in offered
     assert video_tools.motion_available(FakeMotion()) and not video_tools.motion_available(UnavailableMotion())
+
+
+async def test_a_task_folder_never_refuses_a_name_it_already_holds():
+    clip = b"\x00\x00\x00\x18ftypmp42 clip"
+    for project, path in ((".the_way", "tasks/x-1/out.mp4"), ("Campana", "out.mp4")):
+        files = FakeFiles(existing={f"{project}/{path}"}, stored={f"{project}/in.mp4": clip})
+        tool = tools(files, FakeMotion())["RemoveVideoAudio"]
+
+        said = await tool.handler(project=project, video_path="in.mp4", output_path=path)
+
+        assert ("already exists" in said) == (project != ".the_way"), project

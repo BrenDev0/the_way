@@ -91,6 +91,41 @@ export const play = (plan) => {
   }));
   const sizeOf = (img) => ({ w: img.naturalWidth || 300, h: img.naturalHeight || 150 });
 
+  // how light the logo is, so it can be kept readable on whatever it is drawn on
+  const logoLight = new Map();
+  const lightOf = (img) => {
+    if (logoLight.has(img)) return logoLight.get(img);
+    let found = null;
+    try {
+      const side = 48;
+      const probe = document.createElement('canvas');
+      probe.width = side; probe.height = side;
+      const c = probe.getContext('2d', { willReadFrequently: true });
+      c.drawImage(img, 0, 0, side, side);
+      const px = c.getImageData(0, 0, side, side).data;
+      let sum = 0, count = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] < 60) continue;
+        sum += lum(toHex([px[i], px[i + 1], px[i + 2]]));
+        count++;
+      }
+      if (count > 20) found = sum / count;
+    } catch { /* an image the page may not read is drawn as it is */ }
+    logoLight.set(img, found);
+    return found;
+  };
+  // a dark logo on a dark scene (or a light one on a light scene) is drawn in the colour that stands out
+  function drawLogo(img, x, y, w, h, bg) {
+    const light = lightOf(img);
+    ctx.save();
+    if (light !== null) {
+      const back = lum(bg);
+      if ((Math.max(light, back) + 0.05) / (Math.min(light, back) + 0.05) < 3) ctx.filter = back < 0.5 ? 'brightness(0) invert(1)' : 'brightness(0)';
+    }
+    ctx.drawImage(img, x, y, w, h);
+    ctx.restore();
+  }
+
   const palette = (tone) => {
     if (tone === 'light') {
       const bg = C.text;
@@ -198,7 +233,7 @@ export const play = (plan) => {
     if (logo) {
       const { w, h } = sizeOf(logo);
       const hh = 4.6 * u;
-      ctx.drawImage(logo, safe.x, y - hh / 2, (hh * w) / h, hh);
+      drawLogo(logo, safe.x, y - hh / 2, (hh * w) / h, hh, pal.bg);
     } else {
       ctx.font = font(3.2 * u, 800);
       ctx.textBaseline = 'middle';
@@ -623,7 +658,7 @@ export const play = (plan) => {
         const { w, h } = sizeOf(logo);
         const hh = markH;
         const ww = (hh * w) / h;
-        ctx.drawImage(logo, A.x + (A.w - ww) / 2, y, ww, hh);
+        drawLogo(logo, A.x + (A.w - ww) / 2, y, ww, hh, pal.bg);
       } else {
         ctx.font = font(5 * u, 800);
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

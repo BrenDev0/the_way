@@ -914,7 +914,8 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
                 f"output_path '{path}' cannot be used: {exc.message}. Give a plain path inside the "
                 "project, such as 'gre-final.mp4', with no project: prefix and none of < > : \" \\ | ? *"
             )
-        if existing is not None and not overwrite and isinstance(existing, ProjectFile):
+        # a background task's own folder is nobody else's: a name taken there is just replaced
+        if existing is not None and not overwrite and target.name != storyboard.WORKSPACE_PROJECT and isinstance(existing, ProjectFile):
             return (
                 f"{target.name}/{path} already exists. Pick another output_path, or pass "
                 "overwrite=true if the user wants it replaced."
@@ -1020,7 +1021,8 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             existing = None
         except ValidationError as exc:
             return f"output_path '{path}' cannot be used: {exc.message}. Give a plain path inside the project."
-        if existing is not None and not overwrite and isinstance(existing, ProjectFile):
+        # a background task's own folder is nobody else's: a name taken there is just replaced
+        if existing is not None and not overwrite and target.name != storyboard.WORKSPACE_PROJECT and isinstance(existing, ProjectFile):
             return (
                 f"{target.name}/{path} already exists. Pick another output_path, or pass "
                 "overwrite=true if the user wants it replaced."
@@ -1138,7 +1140,8 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             existing = None
         except ValidationError as exc:
             return f"output_path '{path}' cannot be used: {exc.message}. Give a plain path inside the project."
-        if existing is not None and not overwrite and isinstance(existing, ProjectFile):
+        # a background task's own folder is nobody else's: a name taken there is just replaced
+        if existing is not None and not overwrite and target.name != storyboard.WORKSPACE_PROJECT and isinstance(existing, ProjectFile):
             return (
                 f"{target.name}/{path} already exists. Pick another output_path, or pass "
                 "overwrite=true if the user wants it replaced."
