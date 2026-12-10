@@ -20,7 +20,7 @@ SLACK_SECONDS = 0.05
 # A generated clip's length is the model's to round; a code video's is exact.
 APPROVED_MARK = "approved_by_user"
 
-THEMES = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro", "brand": "Marca"}
+THEMES = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro", "brand": "Redes sociales"}
 KINDS = {"code": "animado, hecho con código", "generated": "generado por IA"}
 SHAPES = {
     "9:16": "vertical 9:16", "16:9": "horizontal 16:9", "1:1": "cuadrado 1:1",

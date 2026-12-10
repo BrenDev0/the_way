@@ -418,7 +418,7 @@ def _describe_scene(project: str, output_path: str, **_: Any) -> str:
     return f"generar un video con código en {project}: {_mp4(output_path)}"
 
 
-THEME_LABELS = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro", "brand": "Marca"}
+THEME_LABELS = {"blocks": "Bloques", "anime": "Anime", "neon": "Neón retro", "brand": "Redes sociales"}
 
 
 def _preview_scene(

@@ -57,7 +57,7 @@ def test_the_examples_in_the_brand_guide_are_good_plans_too():
 def test_the_brand_guide_stands_alone():
     guide = themes.guide("brand")
 
-    assert guide.startswith('THEME brand ("Marca")')
+    assert guide.startswith('THEME brand ("Redes sociales")')
     assert "Three.js" not in guide.split("Two briefs")[0]
 
 

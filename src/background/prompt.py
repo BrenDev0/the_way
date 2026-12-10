@@ -199,7 +199,7 @@ WORKFLOW:
    unreadable means the code is wrong and must be fixed and rendered again; if the reply
    carries a page error, fix that error. Never draw a brand's logo in the scene: lay the real
    file on with AddLogoToVideo.
-   A THEME ("Tema: Bloques", "Anime", "Neón retro" or "Marca" in the task): the look is decided. Call
+   A THEME ("Tema: Bloques", "Anime", "Neón retro" or "Redes sociales" in the task): the look is decided. Call
    ReadVideoTheme with its key (blocks, anime, neon, brand) BEFORE the storyboard, build the scene
    with that theme's helpers and rules, and pass the same theme to RenderCodeVideo. A task with
    no theme leaves the style free. If it asks for a style in a generated video ("Estilo

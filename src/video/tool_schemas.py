@@ -601,7 +601,7 @@ class AddMusicToVideo(BaseModel):
 
 
 class ReadVideoTheme(BaseModel):
-    """Read how to build a video in one of the visual themes (Bloques, Anime, Neón retro, or Marca: the user's own brand): its
+    """Read how to build a video in one of the visual themes (Bloques, Anime, Neón retro, or Redes sociales: the user's own brand as the look): its
     rules, its helper functions and a complete example scene that renders correctly. Read it
     BEFORE you write the scene for a task that names a theme, then call RenderCodeVideo with the
     same theme. It costs nothing and asks nothing."""
