@@ -89,3 +89,43 @@ async def test_a_worker_cannot_create_projects():
 
     with pytest.raises(ValidationError):
         await task_files.create_project("zoom")
+
+
+async def test_file_operations_made_at_the_same_time_wait_for_each_other():
+    import asyncio
+
+    class OneAtATime(Inner):
+        def __init__(self):
+            super().__init__()
+            self.busy = 0
+            self.overlapped = False
+
+        async def _work(self):
+            self.busy += 1
+            self.overlapped = self.overlapped or self.busy > 1
+            await asyncio.sleep(0.01)
+            self.busy -= 1
+
+        async def write(self, project, path, content, **kwargs):
+            await self._work()
+            return "written"
+
+        async def read_bytes(self, project, path):
+            await self._work()
+            return "bytes"
+
+        async def delete(self, project, path):
+            await self._work()
+            return path
+
+    inner = OneAtATime()
+    task_files = TaskFiles(inner, FOLDER)
+
+    await asyncio.gather(
+        task_files.write(WORKSPACE, f"{FOLDER}/a.md", b"x"),
+        task_files.write(WORKSPACE, f"{FOLDER}/b.md", b"x"),
+        task_files.read_bytes(ZOOM, "c.md"),
+        task_files.delete(WORKSPACE, f"{FOLDER}/a.md"),
+    )
+
+    assert inner.overlapped is False

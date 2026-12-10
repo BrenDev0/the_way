@@ -1,3 +1,4 @@
+import re
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
@@ -23,6 +24,31 @@ UNKNOWN_SKILLS = (
     "No task was started: this organization has no skill named {unknown}. Its skills: "
     "{held}. Call again with names exactly as listed, or without skills if none applies."
 )
+
+
+# A task that makes a video starts from the app's video form, where the user chooses the kind
+# (animated with code or generated with AI), theme, shape, length, texts, voice and music: the
+# form's message begins with this line, and the instructions must carry it.
+FORM_LINE = "Tipo de video:"
+_VIDEO_WORDS = re.compile(r"\b(video|vídeo|videos|reel|reels|tiktok|animaci[oó]n|animated|clip|storyboard|guion)\b", re.IGNORECASE)
+_MAKING_WORDS = re.compile(
+    r"\b(make|create|generate|build|produce|render|animate|haz|hacer|crea|crear|genera|generar|produce|producir|construye|construir|anima|animar|realiza)\b",
+    re.IGNORECASE,
+)
+NO_VIDEO_FORM = (
+    "No task was started: a video starts from the app's video form, where the user chooses the kind (animated with code "
+    "or generated with AI), the theme, shape, length, texts, voice and music -- you do not choose those for them. Call "
+    "OpenVideoForm with what they already said, say one short line and stop. When the form's message arrives (it begins "
+    "'Tipo de video:'), start the task with its lines copied into the instructions, starting with that line. If this task "
+    "does not make a new video, say what it is for in the instructions without asking for one."
+)
+
+
+def makes_a_video_without_the_form(description: str, instructions: str, revises: list[str] | None) -> bool:
+    if revises or FORM_LINE.lower() in instructions.lower():
+        return False
+    text = f"{description}\n{instructions}"
+    return bool(_VIDEO_WORDS.search(text) and _MAKING_WORDS.search(text))
 
 
 async def _enqueue(task_id: UUID) -> object:
@@ -52,6 +78,8 @@ def build(
         skills: list[str] | None = None,
         revises: list[str] | None = None,
     ) -> str:
+        if makes_a_video_without_the_form(description, instructions, revises):
+            return NO_VIDEO_FORM
         # Checked now, while someone can answer: a revision of a file that is not there would
         # otherwise be a worker that quietly makes a new one.
         sources: list[tuple[Project, str, str]] = []

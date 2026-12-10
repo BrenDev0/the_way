@@ -168,3 +168,28 @@ async def test_a_revision_of_a_file_that_is_not_there_starts_nothing():
     reply = await start(description="x", instructions="y", revises=["project:Borradores/informe.html"])
 
     assert reply.startswith("No task was started: cannot revise") and created == [] and queued == []
+
+
+async def test_a_video_does_not_start_until_the_user_has_chosen_its_options_in_the_form():
+    files, created = Source(set()), []
+    start, queued = start_tool(files, created)
+
+    for words in ("Crea un reel de TikTok sobre el descuento de diciembre", "Make a video about our offer", "Haz el guion y el video"):
+        reply = await start(description="Video", instructions=words)
+        assert reply.startswith("No task was started") and "OpenVideoForm" in reply
+
+    assert created == [] and queued == []
+
+    form = "Tipo de video: animado, hecho con código\nQué debe mostrar: una oferta"
+    assert "Started background task" in await start(description="Video", instructions=form)
+    assert "Started background task" in await start(description="Resumen", instructions="Summarize the quarterly numbers")
+    assert "Started background task" in await start(description="Informe", instructions="Analiza el video de ayer y resume sus puntos")
+
+
+async def test_changing_an_existing_video_needs_no_form():
+    files, created = Source({"Borradores/v.mp4"}), []
+    start, queued = start_tool(files, created)
+
+    reply = await start(description="Música", instructions="Add music to the video", revises=["project:Borradores/v.mp4"])
+
+    assert "Started background task" in reply
