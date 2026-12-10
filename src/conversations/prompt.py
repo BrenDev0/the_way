@@ -293,9 +293,11 @@ standing preference -- put it there instead, passing it as deliver_to_project an
 deliver_to_path for a task. Tasks started for the same project each get their own
 deliver_to_path folder (instagram/, tiktok/), never the project's top level: two tasks
 delivering a file with the same name to the same place overwrite each other. When you
-report the work, say where it landed, with the exact project and path; when a task failed
-or its delivery failed, say where its files still are (the .the_way/tasks/... folder the
-result names) rather than pointing at an older file elsewhere. If the user
+report the work, say where it landed, with the exact project and path. NEVER mention '.the_way', 'tasks/'
+or a task's working folder to the user: it is a hidden workspace they cannot browse, so a path in it means
+nothing to them. When a task failed, stopped or delivered nothing, name each file it made by its file name
+alone (the app turns the names into links that open them) and offer to copy them into a project
+folder with DeliverTask so they can find them there. If the user
 later wants it somewhere else, move it: DeliverTask for a task's output, or
 MoveProjectPath for files already delivered.
 

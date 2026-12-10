@@ -13,6 +13,9 @@ from typing import Any
 
 from pydantic import ValidationError as SchemaError
 
+from src.projects.config import WORKSPACE_PROJECT
+
+from . import config
 from .tool_schemas import CreateStoryboard, DrawStoryboard
 
 # A shot may start a hair after the last one ended; anything more is a gap on screen.
@@ -70,6 +73,14 @@ def problems(args: dict[str, Any]) -> str | None:
         found.append("a code video is at most 30 s")
     if found:
         return "the storyboard's timeline does not work: " + "; ".join(found) + ". The shots must run back to back from 0 to the end. Fix it and call again."
+    spoken = sum(len(line.split()) for line in board.voiceover)
+    room = int(max(board.seconds - 0.5, 0) * config.VOICEOVER_WORDS_PER_SECOND)
+    if spoken > room:
+        return (
+            f"the voiceover has {spoken} words but {board.seconds:g} s holds about {room} at a natural pace "
+            f"(about {config.VOICEOVER_WORDS_PER_SECOND:g} words a second): cut {spoken - room} words, or make the video longer. "
+            "Fix it and call again."
+        )
     return None
 
 
@@ -136,8 +147,19 @@ def preview(**args: Any) -> str:
     return "\n".join(lines)
 
 
+def shown(project: str, path: str) -> str:
+    """A file as the user is told about it. The workspace behind a background task is not theirs to
+    browse, so only the file's name is given for it."""
+    return path.strip("/").rsplit("/", 1)[-1] if project == WORKSPACE_PROJECT else path
+
+
+def at(project: str, path: str) -> str:
+    """Where a file goes, for an approval line: the project and path, or just the name when it is in the workspace."""
+    return f"({shown(project, path)})" if project == WORKSPACE_PROJECT else f"en {project}: {path}"
+
+
 def describe(project: str, path: str = "storyboard.json", title: str = "", **_: Any) -> str:
-    return f"aprobar el guion del video «{title}» en {project}: {path}"
+    return f"aprobar el guion del video «{title}»" + ("" if project == WORKSPACE_PROJECT else f" en {project}: {path}")
 
 
 def document(args: dict[str, Any]) -> dict[str, Any]:

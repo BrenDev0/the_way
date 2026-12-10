@@ -355,3 +355,24 @@ def test_the_background_worker_may_use_every_video_tool():
 
     missing = set(video_tools.NAMES + video_tools.LOCAL_NAMES) - background_config.TOOLS
     assert not missing, missing
+
+
+def test_a_voiceover_that_cannot_be_said_in_the_video_is_refused_before_anything_is_made():
+    long = ["Diciembre llegó con algo grande en SLS y queremos que lo aproveches desde hoy mismo.", "Aprovecha el veinte por ciento de descuento durante todo diciembre en tus episodios y tu edición."]
+    refused = storyboard.problems(plan(voiceover=long))
+
+    assert refused and "voiceover has 31 words" in refused and "10 s holds about 20" in refused and "cut 11 words" in refused and "run back to back" not in refused
+    assert storyboard.problems(plan(voiceover=["Diciembre llegó a SLS.", "Veinte por ciento de descuento todo el mes."])) is None
+    assert storyboard.problems(plan(voiceover=[])) is None
+
+
+def test_the_hidden_workspace_is_never_shown_in_what_the_user_is_asked_to_approve():
+    hidden = video_tools._describe_scene(".the_way", "tasks/crear-reel-153d5093/sls-base", seconds=10)
+    music = video_tools._describe_music(".the_way", "tasks/crear-reel-153d5093/sls-base.mp4")
+    board = storyboard.describe(".the_way", "tasks/crear-reel-153d5093/board.json", "SLS")
+
+    assert hidden == "generar un video con código (sls-base.mp4)" and music == "poner música de fondo en sls-base.mp4"
+    assert board == "aprobar el guion del video «SLS»"
+    assert ".the_way" not in hidden + music + board and "tasks/" not in hidden + music + board
+    assert video_tools._describe_scene("Borradores", "reel", seconds=10) == "generar un video con código en Borradores: reel.mp4"
+    assert storyboard.describe("Borradores", "board.json", "SLS") == "aprobar el guion del video «SLS» en Borradores: board.json"

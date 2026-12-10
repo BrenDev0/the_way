@@ -383,7 +383,7 @@ def _label(model: str) -> str:
 
 
 def _describe_generate(project: str, output_path: str, model: str = config.DEFAULT_MODEL, **_: Any) -> str:
-    return f"generar un video en {project}: {_mp4(output_path)}"
+    return f"generar un video {storyboard.at(project, _mp4(output_path))}"
 
 
 def _following(storyboard_path: str = "", shots: list[int] | None = None, **_: Any) -> str:
@@ -415,7 +415,7 @@ def _scene_size(aspect_ratio: str, resolution: str) -> tuple[int, int]:
 
 
 def _describe_scene(project: str, output_path: str, **_: Any) -> str:
-    return f"generar un video con código en {project}: {_mp4(output_path)}"
+    return f"generar un video con código {storyboard.at(project, _mp4(output_path))}"
 
 
 UNCHANGED_PICTURES = (
@@ -440,7 +440,7 @@ def _preview_scene(
 
 
 def _describe_animate(project: str, image_path: str, output_path: str, **_: Any) -> str:
-    return f"animar {image_path} en un video en {project}: {_mp4(output_path)}"
+    return f"animar {storyboard.shown(project, image_path)} en un video {storyboard.at(project, _mp4(output_path))}"
 
 
 def _preview_animate(
@@ -453,11 +453,11 @@ def _preview_animate(
 
 
 def _describe_edit(project: str, video_path: str, output_path: str, **_: Any) -> str:
-    return f"editar el video {video_path} en {project}: {_mp4(output_path)}"
+    return f"editar el video {storyboard.shown(project, video_path)} {storyboard.at(project, _mp4(output_path))}"
 
 
 def _describe_lip_sync(project: str, video_path: str, output_path: str, **_: Any) -> str:
-    return f"sincronizar los labios de {video_path} con su voz, en {project}: {_mp4(output_path)}"
+    return f"sincronizar los labios de {storyboard.shown(project, video_path)} con su voz {storyboard.at(project, _mp4(output_path))}"
 
 
 def _preview_lip_sync(project: str, video_path: str, output_path: str, **_: Any) -> str:
@@ -488,7 +488,7 @@ def _preview_edit(
 
 
 def _describe_music(project: str, video_path: str, **_: Any) -> str:
-    return f"poner música de fondo en {video_path} en {project}"
+    return f"poner música de fondo en {storyboard.shown(project, video_path)}" + ("" if project == storyboard.WORKSPACE_PROJECT else f" en {project}")
 
 
 def _preview_music(
@@ -510,7 +510,7 @@ def _lines(lines: list[Any]) -> list[dict[str, Any]]:
 
 
 def _describe_voiceover(project: str, video_path: str, **_: Any) -> str:
-    return f"poner una locución sobre {video_path} en {project}"
+    return f"poner una locución sobre {storyboard.shown(project, video_path)}" + ("" if project == storyboard.WORKSPACE_PROJECT else f" en {project}")
 
 
 def _preview_voiceover(
