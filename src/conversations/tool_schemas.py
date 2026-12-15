@@ -40,3 +40,7 @@ class OpenVideoForm(BaseModel):
     brand: str | None = Field(default=None, description="The brand's name as they wrote it")
     voice: str | None = Field(default=None, description="Exact words of a voiceover, only if they gave them")
     music: str | None = Field(default=None, description="The music they want, in words")
+    subtitles: bool | None = Field(default=None, description="true only if they asked for subtitles or captions on the video")
+    also_in: list[Literal["16:9", "9:16", "1:1"]] | None = Field(
+        default=None, description="Other shapes they also want the same video in (for the feed and for YouTube), only if they said so"
+    )

@@ -52,6 +52,8 @@ TOOLS = frozenset(
         "OverlayImage",
         "AddTextToVideo",
         "AddLogoToVideo",
+        "AddSubtitlesToVideo",
+        "ReframeVideo",
         "ComposeVideo",
         "RemoveVideoAudio",
         "ReadVideoTheme",

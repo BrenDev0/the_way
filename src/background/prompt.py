@@ -206,6 +206,14 @@ WORKFLOW:
    A video made with the theme `brand` (a motion plan) already draws every word itself, inside its scenes:
    NEVER lay AddTextToVideo on it -- the words would be drawn twice, one box over the other. To add or
    change a word, change the scene's text in the plan and render again.
+   SUBTITLES: most social video is watched with the sound off. When the task says "Subtítulos: sí", a voice
+   added with AddVoiceoverToVideo gets captions=true (the words are written in time with the real speech); a
+   clip that already speaks gets AddSubtitlesToVideo, with lines taken from TranscribeMedia. A brand-theme
+   video writes its own: put captions: true in the plan and use neither tool on it.
+   OTHER SHAPES: when the task says "También en: ...", first finish the main video completely (voice,
+   subtitles, logo, music LAST), then call ReframeVideo ONCE on that finished file with those shapes, and
+   deliver every file. Use mode fit (the default: the whole picture stays, a blurred copy fills the sides);
+   never crop a video that has words on it.
    EVERY CLIP YOU MAKE COMES BACK WITH FRAMES: look at them before anything else. A clip lying
    on its side, showing any lettering, or of the wrong shape is never delivered -- make it
    again with the cause fixed, or report the task INCOMPLETE and say why.

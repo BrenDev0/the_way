@@ -38,6 +38,8 @@ class Style:
     margin: int | None = None
     max_width: float = 0.9
     fade: float = 0.25
+    # pixels kept free below the text, for what an app draws over the bottom of the picture
+    lift: int = 0
 
 
 @dataclass(frozen=True)
@@ -103,15 +105,18 @@ async def probe(path: Path) -> VideoInfo:
 
 
 def _card_picture(info: VideoInfo, card: Card, style: Style) -> bytes:
+    lift = max(0, min(style.lift, info.height // 2))
     canvas = io.BytesIO()
-    Image.new("RGBA", (info.width, info.height), (0, 0, 0, 0)).save(canvas, "PNG")
+    Image.new("RGBA", (info.width, info.height - lift), (0, 0, 0, 0)).save(canvas, "PNG")
     drawn = image_ops.add_text(
         canvas.getvalue(), card.text, position=card.position, size=style.size, color=style.color,
         font=style.font, box=style.box, box_opacity=style.box_opacity, margin=style.margin,
         max_width=style.max_width,
     )
+    full = Image.new("RGBA", (info.width, info.height), (0, 0, 0, 0))
+    full.paste(drawn, (0, 0))
     out = io.BytesIO()
-    drawn.save(out, "PNG")
+    full.save(out, "PNG")
     return out.getvalue()
 
 

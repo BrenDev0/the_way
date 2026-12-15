@@ -33,11 +33,15 @@ from src.projects import html_images
 from src.projects.domain import ProjectFile
 
 from . import (
+    captions as captions_module,
+)
+from . import (
     compose,
     config,
     motion_plan,
     music,
     overlay,
+    reframe,
     scene_plan,
     sketches,
     sound,
@@ -48,6 +52,7 @@ from . import (
 from .tool_schemas import (
     AddLogoToVideo,
     AddMusicToVideo,
+    AddSubtitlesToVideo,
     AddTextToVideo,
     AddVoiceoverToVideo,
     AnimateImage,
@@ -58,6 +63,7 @@ from .tool_schemas import (
     GenerateVideo,
     LipSyncVideo,
     ReadVideoTheme,
+    ReframeVideo,
     RemoveVideoAudio,
     RenderCodeVideo,
 )
@@ -71,6 +77,7 @@ LOCAL_NAMES = (
     AddTextToVideo.__name__, AddLogoToVideo.__name__, RemoveVideoAudio.__name__, AddVoiceoverToVideo.__name__,
     ComposeVideo.__name__, RenderCodeVideo.__name__, ReadVideoTheme.__name__,
     DrawStoryboard.__name__, CreateStoryboard.__name__, AddMusicToVideo.__name__,
+    AddSubtitlesToVideo.__name__, ReframeVideo.__name__,
 )
 
 NO_KEY = (
@@ -516,12 +523,13 @@ def _describe_voiceover(project: str, video_path: str, **_: Any) -> str:
 def _preview_voiceover(
     project: str, video_path: str, lines: list[Any], voice: str = config.VOICEOVER_DEFAULT_VOICE,
     delivery: str | None = None, speed: float = 1.0, keep_original_sound: bool = False,
-    adjustment_reason: str | None = None, **_: Any,
+    adjustment_reason: str | None = None, captions: bool = False, **_: Any,
 ) -> str:
     spoken = "\n".join(f"{float(line.get('start_seconds', 0)):g}s  {line['text']}" for line in _lines(lines))
     how = f"voz {voice}, velocidad {speed:g}" + (f", {delivery}" if delivery else "")
     kept = "con el sonido original del clip de fondo" if keep_original_sound else "reemplazando el sonido original del clip"
-    return f"Sobre: {video_path} -- {how}, {kept}\n\n{spoken}"
+    written = ", con subtítulos" if captions else ""
+    return f"Sobre: {video_path} -- {how}, {kept}{written}\n\n{spoken}"
 
 
 
@@ -1346,6 +1354,7 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         original_volume: float = 0.25,
         overwrite: bool = False,
         adjustment_reason: str | None = None,
+        captions: bool = False,
     ) -> str:
         if credential is None:
             return NO_OPENAI_KEY
@@ -1359,6 +1368,7 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         target, path, clip = placed
         said = _lines(lines)
         api = AsyncOpenAI(api_key=credential.secret, timeout=config.VOICEOVER_REQUEST_TIMEOUT_SECONDS, max_retries=5)
+        groups = 0
         try:
             spoken = []
             for line in said:
@@ -1367,6 +1377,13 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
                     voices[key] = await speech.speak(api, str(line["text"]), voice, speed, delivery)
                 spoken.append(sound.Spoken(voices[key], float(line.get("start_seconds", 0)), str(line["text"])))
             made, info, voiced = await sound.lay_voice(clip, spoken, keep_original_sound, original_volume)
+            if captions:
+                ordered = sorted(said, key=lambda line: float(line.get("start_seconds", 0)))
+                written = [
+                    (str(line["text"]), start, end)
+                    for line, start, end in zip(ordered, voiced.starts, voiced.ends, strict=True)
+                ]
+                made, _, groups = await captions_module.burn(made, written)
         except (speech.SpeechError, overlay.OverlayError, ValueError) as exc:
             logger.warning("Could not add the voice to %s/%s: %s", target.name, path, exc)
             # the next attempt on this project is shown to the user against this one
@@ -1380,7 +1397,57 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
             f"{voice}{kept}, on a clip of {info.seconds:.1f}s; the last line ends at {max(voiced.ends):.1f}s "
             f"({saved.size_bytes:,} bytes)" + _moved([float(line.get("start_seconds", 0)) for line in said], voiced)
             + _pauses(voiced.starts, voiced)
+            + (f"; subtitles written in {groups} groups of words, timed to the speech" if captions else "")
         )
+
+    async def add_subtitles_to_video(
+        project: str,
+        video_path: str,
+        lines: list[Any],
+        output_path: str | None = None,
+        color: str = "white",
+        box: str | None = "black",
+        overwrite: bool = False,
+    ) -> str:
+        placed = await destination(project, video_path, output_path, "-con-subtitulos", overwrite)
+        if isinstance(placed, str):
+            return placed
+        target, path, clip = placed
+        written = [
+            (str(line["text"]), float(line["start_seconds"]), float(line["end_seconds"])) for line in _lines(lines)
+        ]
+        try:
+            made, info, groups = await captions_module.burn(clip, written, color, box)
+        except (overlay.OverlayError, ValueError) as exc:
+            return f"Could not add the subtitles: {exc}"
+        saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+        return (
+            f"Saved {target.name}/{path}: {len(written)} line{'' if len(written) == 1 else 's'} written as {groups} groups of "
+            f"words on a {info.width}x{info.height} clip of {info.seconds:.1f}s ({saved.size_bytes:,} bytes)"
+        )
+
+    async def reframe_video(
+        project: str, video_path: str, shapes: list[str], mode: str = "fit", overwrite: bool = False
+    ) -> str:
+        made_files: list[str] = []
+        problems: list[str] = []
+        for shape in dict.fromkeys(shapes):
+            placed = await destination(project, video_path, None, "-" + shape.replace(":", "x"), overwrite)
+            if isinstance(placed, str):
+                problems.append(f"{shape}: {placed}")
+                continue
+            target, path, clip = placed
+            try:
+                made, info, (width, height) = await reframe.make(clip, shape, mode)
+            except (overlay.OverlayError, ValueError) as exc:
+                problems.append(f"{shape}: {exc}")
+                continue
+            saved = await files.write(target, path, made, overwrite=True, content_type="video/mp4")
+            made_files.append(f"{target.name}/{path} ({shape}, {width}x{height}, {saved.size_bytes:,} bytes)")
+        if not made_files:
+            return "No version was made. " + "; ".join(problems)
+        said = "Saved " + "; ".join(made_files) + f", from the {mode} of the original"
+        return said + (". Not made: " + "; ".join(problems) if problems else "")
 
     # A refused voiceover, kept for this run (a worker run builds its tools once), so the approval
     # of the retry shows the refusal and every change -- whether or not the agent explains it.
@@ -1415,6 +1482,8 @@ def build_local(context: ToolContext, motion: Any = None) -> dict[str, Tool]:
         ),
         AddTextToVideo.__name__: Tool(schema=AddTextToVideo, handler=add_text_to_video),
         AddLogoToVideo.__name__: Tool(schema=AddLogoToVideo, handler=add_logo_to_video),
+        AddSubtitlesToVideo.__name__: Tool(schema=AddSubtitlesToVideo, handler=add_subtitles_to_video),
+        ReframeVideo.__name__: Tool(schema=ReframeVideo, handler=reframe_video),
         RemoveVideoAudio.__name__: Tool(schema=RemoveVideoAudio, handler=remove_video_audio),
         ComposeVideo.__name__: Tool(schema=ComposeVideo, handler=compose_video),
     }

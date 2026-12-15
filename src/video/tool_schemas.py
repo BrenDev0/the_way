@@ -261,6 +261,58 @@ class VoiceLine(BaseModel):
     )
 
 
+class CaptionLine(BaseModel):
+    """One line of speech to write on the clip, with the seconds it is said."""
+
+    text: str = Field(min_length=1, max_length=600, description="The exact words said, spelled and accented as they must read")
+    start_seconds: float = Field(ge=0, description="When the line starts being said")
+    end_seconds: float = Field(gt=0, description="When it stops")
+
+
+class AddSubtitlesToVideo(BaseModel):
+    """Write the words of a voice on a clip as subtitles, a few words at a time at the bottom, each
+    group on screen while it is said, and save a new .mp4. Most social video is watched with the
+    sound off, so a video with a voice (or someone speaking) should have them. For a voice you add
+    with AddVoiceoverToVideo just pass captions=true there: the words are timed to the real speech.
+    Use this one for a clip that already has speech or a voice (lines from TranscribeMedia, or the
+    start and end each line was given). In a vertical video the words sit above where the apps put
+    their buttons. Not for a video made with the brand theme (a motion plan): its own captions=true
+    already writes the words. It costs nothing and the sound is kept as it is."""
+
+    project: str = Field(description=PROJECT)
+    video_path: str = Field(description="The clip (.mp4 or .mov), in that project or as project:<name>/<path>.")
+    lines: list[CaptionLine] = Field(min_length=1, max_length=60, description="What is said and when, in order")
+    output_path: str | None = Field(
+        default=None,
+        description="Where to save it, ending in .mp4, as a plain path. Defaults to the clip's name with '-con-subtitulos' added, beside it.",
+    )
+    color: str = Field(default="white", description="The words' colour: a name or hex. A brand's text colour on its own ground works.")
+    box: str | None = Field(default="black", description="The colour of the band behind the words so they read on any picture; null for none.")
+    overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
+
+
+ReframeShape = Literal["16:9", "9:16", "1:1", "4:5"]
+
+
+class ReframeVideo(BaseModel):
+    """Make a finished video in other shapes, to post it in more places: 9:16 for reels, stories and
+    TikTok, 1:1 and 4:5 for the feed, 16:9 for YouTube, Facebook and LinkedIn. Do it LAST, after the
+    voice, the music, the subtitles and the logo, so every version has them. 'fit' (the default) keeps the
+    whole picture, centred over a blurred copy of itself, so no word or face is cut off; 'crop'
+    fills the new shape and cuts the sides: only for footage with nothing important at its edges
+    and no text. A video drawn with code is better remade in each shape with RenderCodeVideo and
+    the same plan. Each shape is saved as its own file, named after the clip and the shape.
+    It costs nothing and the sound is kept as it is."""
+
+    project: str = Field(description=PROJECT)
+    video_path: str = Field(description="The finished clip (.mp4 or .mov), in that project or as project:<name>/<path>.")
+    shapes: list[ReframeShape] = Field(
+        min_length=1, max_length=3, description="The shapes to make, other than the one the clip already has"
+    )
+    mode: Literal["fit", "crop"] = Field(default="fit", description="fit keeps everything; crop fills the shape")
+    overwrite: bool = Field(default=False, description="Replace files already there. Only when the user asked for that.")
+
+
 class AddVoiceoverToVideo(BaseModel):
     """Put an exact spoken voice over a video clip in a project and save a new .mp4. This is the
     ONLY way to get exact words, in the right language, spoken in a video: a model that generates
@@ -305,6 +357,12 @@ class AddVoiceoverToVideo(BaseModel):
         description="Keep the clip's own sound quietly under the voice. Leave false when the clip has people who might speak, so their invented speech is gone.",
     )
     original_volume: float = Field(default=0.25, ge=0.05, le=1, description="Volume of the kept sound, 1 being as it was.")
+    captions: bool = Field(
+        default=False,
+        description="Also write the words on the video as subtitles, timed to when each is really said. "
+        "Set it for a post or reel: most people watch with the sound off. Not for a brand-theme motion plan "
+        "(its own captions=true writes them).",
+    )
     overwrite: bool = Field(default=False, description="Replace a file already at output_path. Only when the user asked for that.")
     adjustment_reason: str | None = Field(
         default=None,

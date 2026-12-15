@@ -14,6 +14,7 @@ from fastapi import APIRouter
 from src.auth.fastapi.routes.desktop import router as desktop_auth_router
 from src.auth.fastapi.routes.sessions import router as sessions_router
 from src.background.fastapi.routes import router as background_router
+from src.brand_kits.fastapi.routes import router as brand_kit_router
 from src.conversations.fastapi.routes.attachments import (
     router as conversation_attachments_router,
 )
@@ -46,6 +47,7 @@ router.include_router(conversation_turns_router, prefix="/conversations")
 router.include_router(conversation_events_router, prefix="/conversations")
 router.include_router(desktop_tools_router, prefix="/desktop-tools")
 router.include_router(preferences_router, prefix="/preferences")
+router.include_router(brand_kit_router, prefix="/brand-kit")
 router.include_router(projects_router, prefix="/projects")
 router.include_router(project_folders_router, prefix="/projects")
 router.include_router(project_files_router, prefix="/projects")

@@ -491,3 +491,78 @@ async def test_with_the_real_ffmpeg_a_voice_replaces_the_sound_and_a_silent_clip
     assert (info.width, info.height) == (320, 240) and round(voiced.ends[0], 1) == 2.5
     assert sorted(streams(made)) == ["audio", "video"]
     assert streams(silent) == ["video"]
+
+
+async def test_subtitles_are_laid_on_a_clip_in_groups_timed_to_the_lines(ffmpeg):
+    files = FakeFiles()
+
+    result = await tools(files)["AddSubtitlesToVideo"].handler(
+        project="Campana", video_path="clip.mp4",
+        lines=[{"text": "Ahora abrimos los sábados. Agenda tu cita", "start_seconds": 0.5, "end_seconds": 6.0}],
+    )
+
+    command = ffmpeg.calls[-1]
+    graph = command[command.index("-filter_complex") + 1]
+    assert graph.count("overlay=0:0") >= 2 and "between(t,0.500," in graph
+    assert command[command.index("-c:a") + 1] == "copy"
+    assert files.written == {"Campana/clip-con-subtitulos.mp4": (b"result mp4", "video/mp4")}
+    assert "Saved Campana/clip-con-subtitulos.mp4" in result
+
+
+async def test_subtitles_with_no_words_to_write_are_a_message(ffmpeg):
+    result = await tools(FakeFiles())["AddSubtitlesToVideo"].handler(
+        project="Campana", video_path="clip.mp4", lines=[{"text": "Hola", "start_seconds": 2, "end_seconds": 1}]
+    )
+
+    assert result.startswith("Could not add the subtitles")
+
+
+async def test_a_voice_can_carry_its_words_timed_to_the_real_speech(ffmpeg, said):
+    ffmpeg.speech_seconds = [3.0, 3.0]
+    files = FakeFiles()
+
+    result = await tools(files)["AddVoiceoverToVideo"].handler(
+        project="Campana", video_path="clip.mp4", captions=True,
+        lines=[{"text": "Ahora abrimos los sábados", "start_seconds": 0}, {"text": "Agenda tu cita hoy", "start_seconds": 4}],
+    )
+
+    command = ffmpeg.calls[-1]
+    graph = command[command.index("-filter_complex") + 1]
+    assert "between(t,4.000," in graph
+    assert "subtitles written" in result
+    assert "Saved Campana/clip-con-voz.mp4" in result
+
+
+async def test_a_voice_without_captions_writes_none(ffmpeg, said):
+    result = await tools(FakeFiles())["AddVoiceoverToVideo"].handler(
+        project="Campana", video_path="clip.mp4", lines=[{"text": "Hola, bienvenidos"}]
+    )
+
+    assert "subtitles" not in result
+
+
+async def test_each_shape_is_saved_under_the_clips_name_and_the_shape(ffmpeg):
+    files = FakeFiles()
+
+    result = await tools(files)["ReframeVideo"].handler(
+        project="Campana", video_path="clip.mp4", shapes=["16:9", "1:1"]
+    )
+
+    assert set(files.written) == {"Campana/clip-16x9.mp4", "Campana/clip-1x1.mp4"}
+    assert "Campana/clip-16x9.mp4" in result and "848x476" in result
+
+
+async def test_a_shape_the_clip_already_has_is_not_made_again(ffmpeg):
+    files = FakeFiles()
+    ffmpeg.clip = probed()  # 480x848: already 9:16
+
+    result = await tools(files)["ReframeVideo"].handler(project="Campana", video_path="clip.mp4", shapes=["9:16", "1:1"])
+
+    assert set(files.written) == {"Campana/clip-1x1.mp4"}
+    assert "9:16: the video is already 9:16" in result
+
+
+async def test_nothing_made_says_why(ffmpeg):
+    result = await tools(FakeFiles())["ReframeVideo"].handler(project="Campana", video_path="clip.mp4", shapes=["9:16"])
+
+    assert result.startswith("No version was made") and "already 9:16" in result

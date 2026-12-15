@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.background import control as background_control
 from src.background.domain import BackgroundTask, BackgroundTaskCreate
 from src.background.sqlalchemy import adapter as background_adapter
+from src.brand_kits.sqlalchemy import adapter as brand_kits_adapter
 from src.conversations.sqlalchemy import adapter as conversations_adapter
 from src.core.bucket.ports import BucketStore
 from src.core.cache.ports import CacheStore
@@ -73,6 +74,7 @@ def sql_tool_ports(
         get_document_fn=partial(documents_adapter.get_for_organization, session),
         get_document_text_fn=partial(documents_adapter.get_text, session),
         get_library_fn=partial(projects_adapter.get_library, session),
+        get_brand_kit_fn=partial(brand_kits_adapter.get, session),
         list_tree_fn=partial(projects_adapter.list_tree, session),
         create_task_fn=create_task_in_its_own_session,
         get_task_for_user_fn=partial(background_adapter.get_for_user, session),

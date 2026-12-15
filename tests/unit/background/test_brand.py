@@ -36,13 +36,16 @@ class FakeLibrary:
         return None, self.files[path].encode()
 
 
-def context(files: dict[str, str] | None, library_name: str = "Biblioteca"):
+def context(files: dict[str, str] | None, library_name: str = "Biblioteca", kit=None):
     async def get_library(_organization_id):
         return None if files is None else SimpleNamespace(name=library_name)
 
+    async def get_kit(_organization_id):
+        return kit
+
     return SimpleNamespace(
         organization_id=uuid4(),
-        ports=SimpleNamespace(get_library_fn=get_library),
+        ports=SimpleNamespace(get_library_fn=get_library, get_brand_kit_fn=get_kit),
         files=FakeLibrary(files or {}),
     )
 
@@ -104,3 +107,61 @@ async def test_a_task_for_a_brand_is_given_its_pack_from_the_library():
 async def test_no_library_or_no_brand_means_no_section():
     assert await brand_context(context(None), "Brand: SLS") == ""
     assert await brand_context(context({"SLS/tokens.css": TOKENS}), "A clip of a sunset") == ""
+
+
+def a_kit(**changes):
+    from src.brand_kits.domain import BrandKit
+
+    kit = BrandKit(
+        organization_id=uuid4(), name="Clínica Sonrisa", background="#0f3d3e", text="#f4fbf9", accent="#ffb703",
+        font="sans", look="soft", voice="Cercano, de tú. Nunca dice barato.", cta="Agenda tu cita", logo_path="Marca/logo.png",
+    )
+    for field, value in changes.items():
+        setattr(kit, field, value)
+    return kit
+
+
+def test_a_saved_kit_gives_the_colours_the_plan_fields_the_words_and_the_logo():
+    from src.background.brand import render_kit
+
+    section = render_kit(a_kit())
+
+    assert "=== BRAND: Clínica Sonrisa" in section
+    assert "Background: #0f3d3e" in section and "Accent (the brand's own colour): #ffb703" in section
+    assert 'brand.name "Clínica Sonrisa"' in section and 'brand.logo "project:Marca/logo.png"' in section
+    assert "Nunca dice barato." in section and "Agenda tu cita" in section
+    assert "project:Marca/logo.png" in section
+
+
+def test_a_kit_with_no_logo_says_to_leave_it_out():
+    from src.background.brand import render_kit
+
+    section = render_kit(a_kit(logo_path=None, voice="", cta=""))
+
+    assert "no logo file" in section and "brand.logo" not in section and "call to action" not in section
+
+
+async def test_a_task_with_no_brand_named_gets_the_organizations_kit():
+    section = await brand_context(context({"SLS/tokens.css": TOKENS}, kit=a_kit()), "Reel de diciembre")
+
+    assert "=== BRAND: Clínica Sonrisa" in section
+
+
+async def test_a_kit_works_with_no_library_at_all():
+    assert "=== BRAND: Clínica Sonrisa" in await brand_context(context(None, kit=a_kit()), "Reel de diciembre")
+
+
+async def test_a_pack_the_task_names_wins_over_the_kit():
+    section = await brand_context(context({"SLS/tokens.css": TOKENS}, kit=a_kit()), "Brand: SLS")
+
+    assert "=== BRAND: SLS" in section and "Clínica Sonrisa" not in section
+
+
+async def test_a_task_naming_the_kit_itself_gets_it():
+    assert "=== BRAND: Clínica Sonrisa" in await brand_context(context(None, kit=a_kit()), "Marca: clínica sonrisa")
+
+
+async def test_a_task_naming_another_brand_the_library_lacks_is_told_so_not_given_the_kit():
+    section = await brand_context(context({"SLS/tokens.css": TOKENS}, kit=a_kit()), "Brand: ACME")
+
+    assert "ACME" in section and "Clínica Sonrisa" not in section

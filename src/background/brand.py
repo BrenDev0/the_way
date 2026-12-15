@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterable
 
 from src.assistants.context import ToolContext
+from src.brand_kits.domain import BrandKit
 from src.core.exceptions import ApplicationError
 from src.html_pages import brand as packs
 from src.projects.domain import ProjectFile
@@ -111,8 +112,58 @@ def render(brand: str, library: str, tokens_css: str | None, identity: str | Non
     return "\n".join(sections)
 
 
+def render_kit(kit: BrandKit) -> str:
+    """The organization's saved brand as the worker's brand section: for a social video the plan's own
+    brand fields, for any picture or clip the colours, the words and the logo."""
+    sections = [
+        f"=== BRAND: {kit.name} (the organization's saved brand kit; binding for every picture, clip and word this task makes) ===",
+        f"This task is for {kit.name}. Everything you make must look and sound like this brand. Use the values "
+        "below exactly and never invent one the kit does not give.",
+        "",
+        "Colours:",
+        f"- Background: {kit.background}",
+        f"- Text on that background: {kit.text}",
+        f"- Accent (the brand's own colour): {kit.accent}",
+        "",
+        f"Typeface: {kit.font} (text on a video or image has only sans, sans-bold or serif: take the closest).",
+        f"Look: {kit.look} (bold = heavy type and diagonal slabs, soft = rounded shapes, clean = light weight).",
+        "",
+        "A VIDEO OR IMAGE PROMPT carries the look in words: the palette by colour, the setting, the light, the people, "
+        "the mood and the camera style. Never the brand's name, a logo or any lettering -- those are added afterwards "
+        "with the real file and exact text.",
+        f"TEXT ON A VIDEO OR IMAGE (AddTextToVideo, AddTextToImage): color '{kit.text}' on a box '{kit.background}'.",
+        f"A MOTION PLAN (theme brand): brand.name \"{kit.name}\", brand.colors background {kit.background}, text {kit.text}, "
+        f"accent {kit.accent}, brand.font \"{kit.font}\", look \"{kit.look}\"" + (f", brand.logo \"project:{kit.logo_path}\"." if kit.logo_path else "."),
+    ]
+    if kit.voice:
+        sections += ["", "HOW THE BRAND SPEAKS -- captions, titles, voiceover lines; what it never says never appears:", kit.voice]
+    if kit.cta:
+        sections += ["", f"Its usual call to action, when the task gives none: {kit.cta}"]
+    if kit.logo_path:
+        sections += ["", f"Logo (lay it on with AddLogoToVideo or OverlayImage): project:{kit.logo_path}"]
+    else:
+        sections += ["", "The kit has no logo file: leave the logo out and say so in the report; write the name in the brand's font."]
+    return "\n".join(sections)
+
+
 async def brand_context(context: ToolContext, instructions: str) -> str:
-    """The brand section of the worker's prompt, or "" when the task is for no brand."""
+    """The brand section of the worker's prompt, or "" when the task is for no brand.
+
+    A pack the task names in the library decides. Without one, the organization's saved brand kit is
+    the brand -- unless the task names another brand the library lacks, which is said, not guessed."""
+    section = await _pack_context(context, instructions)
+    if section.startswith("=== BRAND"):
+        return section
+    kit = await context.ports.get_brand_kit_fn(context.organization_id)
+    if kit is None:
+        return section
+    named = _NAMED.search(instructions)
+    if named and named.group(1).strip().strip("'\"`.").lower() != kit.name.lower():
+        return section
+    return render_kit(kit)
+
+
+async def _pack_context(context: ToolContext, instructions: str) -> str:
     library = await context.ports.get_library_fn(context.organization_id)
     if library is None:
         return ""
