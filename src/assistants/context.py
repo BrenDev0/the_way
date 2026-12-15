@@ -11,7 +11,6 @@ from src.background.ports import (
     ResumeTaskFn,
     StopTaskFn,
 )
-from src.brand_kits.ports import GetBrandKitFn
 from src.conversations.ports import SearchMessagesFn
 from src.core.bucket.ports import BucketStore
 from src.core.llm.ports import LLM
@@ -71,8 +70,6 @@ class ToolPorts:
     get_document_fn: GetDocumentFn
     get_document_text_fn: GetDocumentTextFn
     get_library_fn: GetLibraryFn
-    # the brand the organization saved once, for what a task makes
-    get_brand_kit_fn: GetBrandKitFn
     list_tree_fn: ListTreeFn
     # background tasks; create_task_fn commits on its own, apart from the turn's transaction
     create_task_fn: CreateTaskFn

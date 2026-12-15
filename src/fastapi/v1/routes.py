@@ -3,7 +3,6 @@ from fastapi import APIRouter, Depends
 from src.auth.fastapi.routes.sessions import router as sessions_router
 from src.auth.fastapi.routes.web import router as auth_web_router
 from src.background.fastapi.routes import router as background_router
-from src.brand_kits.fastapi.routes import router as brand_kit_router
 from src.conversations.fastapi.routes.attachments import (
     router as conversation_attachments_router,
 )
@@ -50,7 +49,6 @@ router.include_router(invitations_router, prefix="/invitations")
 router.include_router(organizations_router, prefix="/organizations")
 router.include_router(organization_overview_router, prefix="/organizations")
 router.include_router(preferences_router, prefix="/preferences")
-router.include_router(brand_kit_router, prefix="/brand-kit")
 # Before the projects routers, whose /{project_id} routes would otherwise claim it.
 router.include_router(projects_management_router, prefix="/projects/management")
 router.include_router(projects_router, prefix="/projects")
