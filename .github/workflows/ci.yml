@@ -67,6 +67,10 @@ jobs:
     services:
       postgres:
         image: postgres:17-alpine
+        # pulled signed in: Docker Hub refuses or rate-limits anonymous pulls from shared runners
+        credentials:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -77,6 +81,9 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 30
       redis:
         image: redis:8-alpine
+        credentials:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
