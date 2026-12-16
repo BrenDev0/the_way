@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -46,6 +46,17 @@ async def _flush(session: AsyncSession) -> None:
         raise
 
 
+async def _write(session: AsyncSession, change: Callable[[], None]) -> None:
+    """Makes one change in a savepoint. Refused by a unique index -- two agent tools making
+    the same folder at once, say -- it is undone alone, as a ConflictError: the session's
+    transaction, with the rest of the request's or the turn's work, carries on."""
+    # what was pending already goes in first, outside the savepoint
+    await session.flush()
+    async with session.begin_nested():
+        change()
+        await _flush(session)
+
+
 def _apply(row: Any, changes: dict[str, Any], allowed: frozenset[str], code: str) -> None:
     unknown = set(changes) - allowed
     if unknown:
@@ -60,8 +71,7 @@ def _apply(row: Any, changes: dict[str, Any], allowed: frozenset[str], code: str
 
 async def create_project(session: AsyncSession, project: ProjectCreate) -> Project:
     row = mapper.project_create_to_row(project)
-    session.add(row)
-    await _flush(session)
+    await _write(session, lambda: session.add(row))
     await session.refresh(row)
     return mapper.project_row_to_domain(row)
 
@@ -142,8 +152,7 @@ async def update_project(
     if row is None:
         return None
 
-    _apply(row, changes, UPDATABLE_PROJECT_FIELDS, "project_field_not_updatable")
-    await _flush(session)
+    await _write(session, lambda: _apply(row, changes, UPDATABLE_PROJECT_FIELDS, "project_field_not_updatable"))
     await session.refresh(row)
     return mapper.project_row_to_domain(row)
 
@@ -229,8 +238,7 @@ async def find_entry(
 
 async def create_folder(session: AsyncSession, folder: FolderCreate) -> Folder:
     row = mapper.folder_create_to_row(folder)
-    session.add(row)
-    await _flush(session)
+    await _write(session, lambda: session.add(row))
     await session.refresh(row)
     return mapper.folder_row_to_domain(row)
 
@@ -252,8 +260,7 @@ async def update_folder(
     if row is None:
         return None
 
-    _apply(row, changes, UPDATABLE_FOLDER_FIELDS, "folder_field_not_updatable")
-    await _flush(session)
+    await _write(session, lambda: _apply(row, changes, UPDATABLE_FOLDER_FIELDS, "folder_field_not_updatable"))
     await session.refresh(row)
     return mapper.folder_row_to_domain(row)
 
@@ -293,8 +300,7 @@ async def list_subtree_file_ids(session: AsyncSession, folder_id: UUID) -> Seque
 
 async def create_file(session: AsyncSession, project_file: ProjectFileCreate) -> ProjectFile:
     row = mapper.file_create_to_row(project_file)
-    session.add(row)
-    await _flush(session)
+    await _write(session, lambda: session.add(row))
     await session.refresh(row)
     return mapper.file_row_to_domain(row)
 
@@ -333,8 +339,7 @@ async def update_file(
     if row is None:
         return None
 
-    _apply(row, changes, UPDATABLE_FILE_FIELDS, "file_field_not_updatable")
-    await _flush(session)
+    await _write(session, lambda: _apply(row, changes, UPDATABLE_FILE_FIELDS, "file_field_not_updatable"))
     await session.refresh(row)
     return mapper.file_row_to_domain(row)
 

@@ -111,9 +111,16 @@ async def ensure_folder(
     for depth, segment in enumerate(segments):
         entry = await find_entry_fn(project.id, folder_id, segment)
         if entry is None:
-            entry = await create_folder_fn(
-                FolderCreate(project_id=project.id, parent_id=folder_id, name=segment)
-            )
+            try:
+                entry = await create_folder_fn(
+                    FolderCreate(project_id=project.id, parent_id=folder_id, name=segment)
+                )
+            except ConflictError:
+                # made a moment ago by someone else -- another of the agent's calls, run
+                # alongside this one: it is there now, and is the one to use
+                entry = await find_entry_fn(project.id, folder_id, segment)
+                if entry is None:
+                    raise
         elif not isinstance(entry, Folder):
             raise ConflictError(
                 message=f"'{join(segments[: depth + 1])}' is a file, so no folder can go there",
