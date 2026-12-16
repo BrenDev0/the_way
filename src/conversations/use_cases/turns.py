@@ -24,8 +24,10 @@ from .advance import paused
 from .common import not_found
 
 # A new message may follow a paused turn: what it did is kept in the history, and the
-# user chose to move on rather than retry it.
-ACCEPTS_MESSAGES = frozenset({ConversationStatus.IDLE, ConversationStatus.PAUSED})
+# user chose to move on rather than retry it. And a failed one: nothing can resume it, so
+# refusing every message left the conversation stuck for good. What it did up to its last
+# checkpoint is in the history, every call with its result, so the next turn carries on.
+ACCEPTS_MESSAGES = frozenset({ConversationStatus.IDLE, ConversationStatus.PAUSED, ConversationStatus.FAILED})
 
 
 async def send_message(

@@ -111,6 +111,17 @@ async def test_cumulative_usage_survives_a_new_turn():
     assert store.saved[0].iterations_used == 0
 
 
+async def test_a_message_after_a_failed_turn_starts_a_new_one():
+    store = Store(make_conversation(status=ConversationStatus.FAILED))
+
+    await turn_use_cases.send_message(
+        store.conversation.id, store.conversation.user_id, "hello", store.get_for_user, store.append, store.save
+    )
+
+    assert store.saved[0].status is ConversationStatus.RUNNING
+    assert len(store.messages) == 1
+
+
 async def test_sending_to_someone_elses_conversation_is_not_found():
     store = Store(make_conversation())
 
