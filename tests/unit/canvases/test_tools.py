@@ -1,17 +1,20 @@
+import io
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from helpers import FakeBucketStore, make_tool_ports
+from PIL import Image
 
 from src.assistants.context import ToolContext
 from src.canvases import tools as canvas_tools
-from src.canvases.domain import EdgeRole, NodeKind, NodeStatus
+from src.canvases.domain import EdgeRole, NodeKind, NodeStatus, Output, OutputKind
 from src.canvases.ports import CanvasAccess
 from src.conversations import tools as conversation_tools
 from src.core.exceptions import NotFoundError
+from src.core.tools.domain import choices_of
 from src.projects.domain import FileStatus, Project, ProjectFile
 from tests.unit.canvases.memory import MemoryCanvasStore
 
@@ -24,6 +27,7 @@ class FakeFiles:
     def __init__(self, project: Project) -> None:
         self.project_ = project
         self.by_path: dict[str, ProjectFile] = {}
+        self.contents: dict[UUID, bytes] = {}
 
     def add(self, path: str, content_type: str = "image/jpeg") -> ProjectFile:
         made = ProjectFile(
@@ -48,7 +52,8 @@ class FakeFiles:
         return self.by_path[path]
 
     async def bytes_of(self, file_id: UUID):
-        return None
+        data = self.contents.get(file_id)
+        return (data, "image/png") if data is not None else None
 
 
 @dataclass
@@ -289,3 +294,111 @@ async def test_building_the_same_scenes_again_adds_only_the_new_ones(world):
     )
     assert more.startswith("Added 1 scenes")
     assert "Skipped 2 already on the canvas (S01, 'Plaza sin número')" in more
+
+
+async def test_every_take_is_numbered_shown_and_can_be_chosen(world):
+    context, store, files, recorder = world
+    canvas_id = await open_board(context, store)
+    tools = tools_of(context)
+    await tools["BuildScenes"].handler(
+        canvas_id=str(canvas_id), scenes=[{"title": "Llegada", "number": 1, "images": [{"prompt": "Aerial"}]}]
+    )
+    image = next(node for node in store.graphs[canvas_id].nodes if node.kind == NodeKind.IMAGE_GEN)
+    picture = io.BytesIO()
+    Image.new("RGB", (64, 36), (10, 20, 30)).save(picture, "PNG")
+    for minutes in (0, 1):
+        take = Output(id=uuid4(), node_id=image.id, file_id=uuid4(), thumb_file_id=None, kind=OutputKind.IMAGE,
+                      model="m", prompt="p", params={}, cost_usd=None, created_at=NOW + timedelta(minutes=minutes))
+        files.contents[take.file_id] = picture.getvalue()
+        await store.add_output(take)
+
+    # nothing chosen yet: the newest is the one shown, as on the board
+    text = await tools["ReadCanvas"].handler(canvas_id=str(canvas_id))
+    assert "2 takes: v1, v2 (selected)" in text
+
+    looked = await tools["ReadCanvas"].handler(canvas_id=str(canvas_id), look=True)
+    assert len(looked.images) == 1
+
+    reply = await tools["SelectCanvasTake"].handler(canvas_id=str(canvas_id), node_id=str(image.id), take=1)
+    assert reply == "S01 img1 now shows v1."
+    assert "2 takes: v1 (selected), v2" in await tools["ReadCanvas"].handler(canvas_id=str(canvas_id))
+    assert recorder.published
+
+    with pytest.raises(NotFoundError, match="has 2 takes"):
+        await tools["SelectCanvasTake"].handler(canvas_id=str(canvas_id), node_id=str(image.id), take=3)
+
+
+async def test_the_approver_picks_the_models_among_those_the_batch_can_run_on(world):
+    context, store, files, recorder = world
+    canvas_id = await open_board(context, store)
+    files.add("refs/dron-01.jpg")
+    store.files[files.project_.id] = {file.id for file in files.by_path.values()}
+    tools = tools_of(context)
+    await tools["BuildScenes"].handler(
+        canvas_id=str(canvas_id),
+        scenes=[{"title": "Llegada", "references": ["refs/dron-01.jpg"], "images": [{"prompt": "Aerial"}]}],
+    )
+    image = next(node for node in store.graphs[canvas_id].nodes if node.kind == NodeKind.IMAGE_GEN)
+    generate = tools["GenerateCanvasNodes"]
+    args = {"canvas_id": str(canvas_id), "node_ids": [str(image.id)]}
+
+    assert await generate.check(**args) is None
+    choices = choices_of(generate, args)
+    # the model it would run on first; 2.1 cannot take its reference; no clips, no clip model
+    assert choices == {"image_model": ("nano-banana-pro", "nano-banana")}
+
+    await generate.handler(**args, image_model="nano-banana")
+    node = next(each for each in store.graphs[canvas_id].nodes if each.id == image.id)
+    assert node.data["model"] == "nano-banana" and node.status == NodeStatus.QUEUED
+
+
+async def test_nodes_on_different_models_may_each_keep_their_own(world):
+    context, store, _, _ = world
+    canvas_id = await open_board(context, store)
+    tools = tools_of(context)
+    await tools["BuildScenes"].handler(
+        canvas_id=str(canvas_id),
+        scenes=[{"title": "Uno", "images": [{"prompt": "a", "model": "nano-banana"}, {"prompt": "b"}]}],
+    )
+    images = [node for node in store.graphs[canvas_id].nodes if node.kind == NodeKind.IMAGE_GEN]
+    generate = tools["GenerateCanvasNodes"]
+    args = {"canvas_id": str(canvas_id), "node_ids": [str(node.id) for node in images]}
+
+    assert await generate.check(**args) is None
+    assert choices_of(generate, args)["image_model"][0] == canvas_tools.AS_EACH_NODE
+
+    await generate.handler(**args, image_model=canvas_tools.AS_EACH_NODE)
+    models_after = sorted(str(node.data.get("model")) for node in store.graphs[canvas_id].nodes if node.kind == NodeKind.IMAGE_GEN)
+    assert models_after == sorted(str(node.data.get("model")) for node in images)
+
+
+async def test_a_model_that_cannot_run_the_batch_is_refused_before_asking(world):
+    context, store, files, _ = world
+    canvas_id = await open_board(context, store)
+    files.add("refs/dron-01.jpg")
+    store.files[files.project_.id] = {file.id for file in files.by_path.values()}
+    tools = tools_of(context)
+    await tools["BuildScenes"].handler(
+        canvas_id=str(canvas_id),
+        scenes=[{"title": "Llegada", "references": ["refs/dron-01.jpg"], "images": [{"prompt": "Aerial"}]}],
+    )
+    image = next(node for node in store.graphs[canvas_id].nodes if node.kind == NodeKind.IMAGE_GEN)
+
+    refused = await tools["GenerateCanvasNodes"].check(
+        canvas_id=str(canvas_id), node_ids=[str(image.id)], image_model="nano-banana-2.1"
+    )
+    assert refused is not None and "reference" in refused
+
+
+async def test_a_pick_answered_in_another_worker_is_still_taken(world):
+    context, store, _, _ = world
+    canvas_id = await open_board(context, store)
+    await tools_of(context)["BuildScenes"].handler(
+        canvas_id=str(canvas_id), scenes=[{"title": "Uno", "images": [{"prompt": "a"}]}]
+    )
+    image = next(node for node in store.graphs[canvas_id].nodes if node.kind == NodeKind.IMAGE_GEN)
+    # a fresh set of tools: its check never ran
+    generate = tools_of(context)["GenerateCanvasNodes"]
+    args = {"canvas_id": str(canvas_id), "node_ids": [str(image.id)]}
+
+    assert "nano-banana" in choices_of(generate, args)["image_model"]

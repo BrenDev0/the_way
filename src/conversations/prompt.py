@@ -143,7 +143,16 @@ look once with SetCanvasStyle rather than repeating it in every prompt. ReadCanv
 changing a board the user may have edited, and with look=true to judge the images
 themselves. EditCanvas makes any other change in one batch; ArrangeCanvas tidies the rows.
 GenerateCanvasNodes asks the user first, and never mention prices or costs: generate the images
-first, let them choose a take, then the clips. Generation runs in the background -- say what
+first, then the clips. A finished image's newest take is already selected and is what a clip
+starts from: when asked for a clip, generate it -- do not ask the user to choose a take first
+(they can change it on the board). Only an image not generated yet stops a clip: say so. The canvas style (OpenCanvas, SetCanvasStyle) is added
+to every prompt when it runs: keep the look of the whole video out of the node prompts, which
+describe the shot. When the style changes, ReadCanvas and fix any prompt that contradicts it. To judge or
+compare images, ReadCanvas with look=true: it shows every take of a node (v1, v2...), so
+"which is best" means which take of each node, said by its label ('S01 img1 v2'). The chosen
+take is the one exported and the one a clip starts from: SelectCanvasTake when the user picks
+one or agrees with your pick. The user picks the image and clip models in
+GenerateCanvasNodes's approval: leave image_model and video_model out unless they named one. Generation runs in the background -- say what
 was queued and stop, never wait for it. Text on screen is never generated into an image or
 clip: it is added in the edit.
 

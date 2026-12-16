@@ -9,10 +9,16 @@ PROJECT = (
     "from it too, unless written project:<name>/<path> for another of the user's projects"
 )
 MODEL = (
-    "gpt-image-2.5-flare (fast, the default -- everyday images, social content, drafts) or "
-    "gpt-image-2.5-sunburst (most detail and style, best for a hero image or careful edits). "
-    "The user picks the final model when they approve, so this is your suggestion."
+    "gpt-image-2.5-flare (fast, the default -- everyday images, social content, drafts), "
+    "gpt-image-2.5-sunburst (most detail and style, best for a hero image or careful edits), "
+    "nano-banana-pro (photoreal, best at keeping a product or place from its sources and at "
+    "rendering text), nano-banana (quick drafts) or nano-banana-2.1 (from text only). Only "
+    "the GPT Image models make transparent backgrounds or take a mask. The user picks the "
+    "final model when they approve, so this is your suggestion."
 )
+ModelName = Literal[
+    "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "nano-banana-pro", "nano-banana", "nano-banana-2.1"
+]
 
 Size = Literal["auto", "1024x1024", "1536x1024", "1024x1536"]
 Quality = Literal["auto", "low", "medium", "high", "xhigh", "max"]
@@ -42,7 +48,7 @@ class ImageSpec(BaseModel):
 
 
 class GenerateImages(BaseModel):
-    """Generate images from text with OpenAI's GPT Image 2.5 and save them in a project.
+    """Generate images from text (GPT Image 2.5 or Nano Banana) and save them in a project.
 
     It spends the user's money, so the user approves it -- even inside a background task,
     which waits for them -- and picks the model as they do. That one approval covers up to
@@ -58,9 +64,7 @@ class GenerateImages(BaseModel):
 
     project: str = Field(description=PROJECT)
     images: list[ImageSpec] = Field(min_length=1, max_length=config.MAX_IMAGES_PER_CALL)
-    model: Literal["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"] = Field(
-        default="gpt-image-2.5-flare", description=MODEL
-    )
+    model: ModelName = Field(default="gpt-image-2.5-flare", description=MODEL)
 
 
 class EditImage(BaseModel):
@@ -97,6 +101,4 @@ class EditImage(BaseModel):
     size: Size = Field(default="auto")
     quality: Quality = Field(default="auto")
     background: Background = Field(default="auto")
-    model: Literal["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"] = Field(
-        default="gpt-image-2.5-flare", description=MODEL
-    )
+    model: ModelName = Field(default="gpt-image-2.5-flare", description=MODEL)

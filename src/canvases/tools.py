@@ -9,21 +9,21 @@ only it asks the user first.
 import base64
 import io
 import logging
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4
 
 from PIL import Image, ImageDraw
 
 from src.assistants.context import ToolContext
-from src.core.exceptions import ApplicationError
+from src.core.exceptions import ApplicationError, NotFoundError
 from src.core.tools.domain import Tool, ToolImage, ToolOutput
 from src.projects.domain import Project
 
 from . import generation, layout, models, use_cases
 from . import ops as canvas_ops
-from .domain import Canvas, Graph, Node, NodeKind
+from .domain import Canvas, Graph, Node, NodeKind, Output
 from .ports import CanvasAccess
 from .tool_schemas import (
     ArrangeCanvas,
@@ -34,6 +34,7 @@ from .tool_schemas import (
     OpenCanvas,
     ReadCanvas,
     SceneSpec,
+    SelectCanvasTake,
     SetCanvasStyle,
 )
 
@@ -47,6 +48,7 @@ NAMES = (
     EditCanvas.__name__,
     ArrangeCanvas.__name__,
     SetCanvasStyle.__name__,
+    SelectCanvasTake.__name__,
     GenerateCanvasNodes.__name__,
 )
 
@@ -73,10 +75,9 @@ def build(context: ToolContext) -> dict[str, Tool]:
         return {}
     owner = _Owner(id=context.user_id, organization_id=context.organization_id)
     files = context.files
-    # each GenerateCanvasNodes call's batch as its check found it; costs are recorded on the
-    # takes but never shown to the user
-    # before the user is asked, so the approval can show it
-    estimates: dict[tuple[str, tuple[str, ...]], generation.Estimate] = {}
+    # each GenerateCanvasNodes call's batch as its check found it: its size, and the models
+    # the user may pick for it (costs are recorded on the takes, never shown to the user)
+    batches: dict[tuple[str, tuple[str, ...]], Batch] = {}
 
     async def project_of(canvas: Canvas) -> Project:
         for project in await files.projects():
@@ -119,32 +120,43 @@ def build(context: ToolContext) -> dict[str, Tool]:
             f"It has {len(graph.nodes)} nodes. Build it with BuildScenes."
         )
 
-    async def read_canvas(canvas_id: str, look: bool = False) -> str | ToolOutput:
+    async def read_canvas(canvas_id: str, look: bool = False, node_ids: list[str] | None = None) -> str | ToolOutput:
         async with access.session() as store:
             canvas, graph = await use_cases.snapshot(store, owner, UUID(canvas_id))
         text = describe(canvas, graph)
         if not look:
             return text
-        sheets = await contact_sheets(graph)
+        wanted = {UUID(node_id) for node_id in node_ids or []}
+        sheets, note = await contact_sheets(graph, wanted)
         if not sheets:
-            return text + "\n\n(No node has a chosen take to show yet.)"
-        return ToolOutput(text=text, images=tuple(sheets))
+            return text + "\n\n(No node has a take to show yet.)"
+        return ToolOutput(text=text + (f"\n\n{note}" if note else ""), images=tuple(sheets))
 
-    async def contact_sheets(graph: Graph) -> list[ToolImage]:
-        outputs = {output.id: output for output in graph.outputs}
+    async def contact_sheets(graph: Graph, wanted: set[UUID]) -> tuple[list[ToolImage], str]:
+        """Every take of each node (or of `wanted`), labelled 'S01 img1 v2', the selected
+        one checked. When they do not all fit, only the selected ones -- and a note saying so."""
         labels = labels_of(graph)
+        nodes = [
+            node for node in sorted(graph.nodes, key=lambda node: (node.y, node.x))
+            if (not wanted or node.id in wanted) and node.kind in (NodeKind.IMAGE_GEN, NodeKind.VIDEO_GEN)
+        ]
+        every = [(node, number, take) for node in nodes for number, take in enumerate(takes_of(graph, node), 1)]
+        room = SHEET_TILES * MAX_SHEETS
+        note = ""
+        if len(every) > room:
+            every = [(node, number, take) for node, number, take in every if take.id == shown_take(graph, node)]
+            note = (
+                "(Only the selected takes are shown: there are too many to show them all. "
+                "Read again with node_ids to see every take of some nodes.)"
+            )
         tiles: list[tuple[str, bytes]] = []
-        for node in graph.nodes:
-            take = outputs.get(node.selected_output_id) if node.selected_output_id else None
-            if take is None:
-                continue
+        for node, number, take in every[:room]:
             found = await files.bytes_of(take.thumb_file_id or take.file_id)
             if found is not None:
-                tiles.append((labels[node.id], found[0]))
-        sheets = []
-        for start in range(0, min(len(tiles), SHEET_TILES * MAX_SHEETS), SHEET_TILES):
-            sheets.append(sheet(tiles[start : start + SHEET_TILES]))
-        return sheets
+                mark = " \u2713" if take.id == shown_take(graph, node) else ""
+                tiles.append((f"{labels[node.id]} v{number}{mark}", found[0]))
+        sheets = [sheet(tiles[start : start + SHEET_TILES]) for start in range(0, len(tiles), SHEET_TILES)]
+        return sheets, note
 
     async def build_scenes(canvas_id: str, scenes: list[dict[str, Any]]) -> str:
         parsed = [SceneSpec.model_validate(each) for each in scenes]
@@ -272,6 +284,22 @@ def build(context: ToolContext) -> dict[str, Tool]:
         await access.publish(canvas, change)
         return f"Laid out again in scene rows (revision {canvas.revision})."
 
+    async def select_canvas_take(canvas_id: str, node_id: str, take: int) -> str:
+        async with access.session() as store:
+            canvas, graph = await use_cases.snapshot(store, owner, UUID(canvas_id))
+            node = next((each for each in graph.nodes if each.id == UUID(node_id)), None)
+            if node is None:
+                raise NotFoundError(message=f"There is no node {node_id} on this canvas", code="canvas_node_not_found")
+            takes = takes_of(graph, node)
+            if not 1 <= take <= len(takes):
+                raise NotFoundError(
+                    message=f"{labels_of(graph)[node.id]} has {len(takes)} takes: choose v1 to v{len(takes)}",
+                    code="canvas_output_not_found",
+                )
+            canvas, change = await use_cases.select_output(store, owner, canvas.id, node.id, takes[take - 1].id)
+        await access.publish(canvas, change)
+        return f"{labels_of(graph)[node.id]} now shows v{take}."
+
     async def set_canvas_style(canvas_id: str, style: str) -> str:
         async with access.session() as store:
             canvas, change = await use_cases.update_canvas(store, owner, UUID(canvas_id), style_prompt=style)
@@ -281,47 +309,82 @@ def build(context: ToolContext) -> dict[str, Tool]:
     def _key(canvas_id: str, node_ids: Sequence[str]) -> tuple[str, tuple[str, ...]]:
         return canvas_id, tuple(node_ids)
 
-    async def check_generate(canvas_id: str, node_ids: list[str]) -> str | None:
-        """Refuses a batch that cannot run before the user is asked."""
+    async def check_generate(
+        canvas_id: str, node_ids: list[str], image_model: str | None = None, video_model: str | None = None
+    ) -> str | None:
+        """Refuses a batch that cannot run before the user is asked, and works out which
+        models the user can pick for it: those every node of the kind can run on."""
         try:
-            ids = [UUID(node_id) for node_id in node_ids]
+            ids = list(dict.fromkeys(UUID(node_id) for node_id in node_ids))
             async with access.session() as store:
                 _, graph = await use_cases.snapshot(store, owner, UUID(canvas_id))
             nodes = {node.id: node for node in graph.nodes}
-            estimate = generation.Estimate()
-            for node_id in dict.fromkeys(ids):
-                if node_id not in nodes:
-                    return f"There is no node {node_id} on this canvas."
-                cost = generation.check(graph, nodes[node_id])
-                estimate.nodes += 1
-                if cost is None:
-                    estimate.unpriced += 1
-                else:
-                    estimate.total_usd += cost
+            missing = next((node_id for node_id in ids if node_id not in nodes), None)
+            if missing is not None:
+                return f"There is no node {missing} on this canvas."
+            batch = [nodes[node_id] for node_id in ids]
+            for node in batch:
+                generation.check(graph, with_model(node, image_model, video_model))
         except (ValueError, ApplicationError) as exc:
             return str(exc)
-        estimates[_key(canvas_id, node_ids)] = estimate
+        batches[_key(canvas_id, node_ids)] = Batch(
+            nodes=len(batch),
+            image=model_options(graph, batch, NodeKind.IMAGE_GEN, models.IMAGE_MODELS, image_model),
+            video=model_options(graph, batch, NodeKind.VIDEO_GEN, models.VIDEO_MODELS, video_model),
+        )
         return None
 
-    def preview_generate(canvas_id: str, node_ids: list[str]) -> str:
-        estimate = estimates.get(_key(canvas_id, node_ids))
-        if estimate is None:
-            return f"Generate {len(node_ids)} nodes."
-        return f"Generate {estimate.nodes} node{'' if estimate.nodes == 1 else 's'}."
+    def choices_generate(canvas_id: str, node_ids: list[str], **_: Any) -> dict[str, tuple[str, ...]]:
+        batch = batches.get(_key(canvas_id, node_ids))
+        if batch is None:
+            # answered after a restart, or in another worker: any known model is taken, and
+            # queueing checks every node against it before anything runs
+            return {
+                "image_model": (AS_EACH_NODE, *models.IMAGE_MODELS),
+                "video_model": (AS_EACH_NODE, *models.VIDEO_MODELS),
+            }
+        return {
+            name: options
+            for name, options in (("image_model", batch.image), ("video_model", batch.video))
+            if len(options) > 1
+        }
 
-    def describe_generate(canvas_id: str, node_ids: list[str]) -> str:
+    def preview_generate(canvas_id: str, node_ids: list[str], **_: Any) -> str:
+        batch = batches.get(_key(canvas_id, node_ids))
+        count = batch.nodes if batch is not None else len(node_ids)
+        return f"Generate {count} node{'' if count == 1 else 's'}."
+
+    def describe_generate(canvas_id: str, node_ids: list[str], **_: Any) -> str:
         return f"generate {len(node_ids)} canvas node{'' if len(node_ids) == 1 else 's'}"
 
-    async def generate_canvas_nodes(canvas_id: str, node_ids: list[str]) -> str:
+    async def generate_canvas_nodes(
+        canvas_id: str, node_ids: list[str], image_model: str | None = None, video_model: str | None = None
+    ) -> str:
+        image_model, video_model = picked(image_model), picked(video_model)
+        chosen = [model for model in (image_model, video_model) if model]
         async with access.session() as store:
+            _, graph = await use_cases.snapshot(store, owner, UUID(canvas_id))
+            wanted = {UUID(node_id) for node_id in node_ids}
+            # the model picked at approval goes on the nodes: the board shows what made each take
+            ops = [
+                {"op": "update_node", "id": str(node.id), "data": {"model": model}}
+                for node in graph.nodes
+                if node.id in wanted
+                and (model := image_model if node.kind == NodeKind.IMAGE_GEN else video_model if node.kind == NodeKind.VIDEO_GEN else None)
+                and node.data.get("model") != model
+            ]
+            if ops:
+                canvas, change = await use_cases.apply_ops(store, owner, UUID(canvas_id), canvas_ops.parse(ops))
+                await access.publish(canvas, change)
             canvas, change, estimate = await generation.queue(
                 store, owner, UUID(canvas_id), [UUID(node_id) for node_id in node_ids]
             )
         await access.publish(canvas, change)
         await access.enqueue(canvas.id, [node.id for node in change.nodes_upserted])
-        estimates.pop(_key(canvas_id, node_ids), None)
+        batches.pop(_key(canvas_id, node_ids), None)
+        using = f" with {', '.join(model_label(model) for model in chosen)}" if chosen else ""
         return (
-            f"{estimate.nodes} nodes queued. They run in the background and appear on the "
+            f"{estimate.nodes} nodes queued{using}. They run in the background and appear on the "
             "canvas as they finish; do not wait for them. Tell the user, and stop."
         )
 
@@ -333,12 +396,14 @@ def build(context: ToolContext) -> dict[str, Tool]:
         EditCanvas.__name__: Tool(schema=EditCanvas, handler=edit_canvas),
         ArrangeCanvas.__name__: Tool(schema=ArrangeCanvas, handler=arrange_canvas),
         SetCanvasStyle.__name__: Tool(schema=SetCanvasStyle, handler=set_canvas_style),
+        SelectCanvasTake.__name__: Tool(schema=SelectCanvasTake, handler=select_canvas_take),
         GenerateCanvasNodes.__name__: Tool(
             schema=GenerateCanvasNodes,
             handler=generate_canvas_nodes,
             requires_approval=True,
             always_ask=True,
             check=check_generate,
+            choices=choices_generate,
             preview=preview_generate,
             describe=describe_generate,
         ),
@@ -361,6 +426,76 @@ def _scene_names(specs: list[SceneSpec]) -> str:
     return ", ".join(names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
 
 
+@dataclass(frozen=True)
+class Batch:
+    nodes: int
+    image: tuple[str, ...]
+    video: tuple[str, ...]
+
+
+# offered when the nodes of a batch are on different models: each keeps its own
+AS_EACH_NODE = "as-each-node"
+
+
+def with_model(node: Node, image_model: str | None, video_model: str | None) -> Node:
+    """The node as it would run with the model picked for its kind."""
+    image_model, video_model = picked(image_model), picked(video_model)
+    model = image_model if node.kind == NodeKind.IMAGE_GEN else video_model if node.kind == NodeKind.VIDEO_GEN else None
+    return replace(node, data={**node.data, "model": model}) if model else node
+
+
+def model_options(
+    graph: Graph, batch: list[Node], kind: NodeKind, known: Mapping[str, Any], asked: str | None
+) -> tuple[str, ...]:
+    """The models every node of `kind` in the batch can run on, the one it would run on first:
+    the one asked for, else the one they share -- or, when they differ, each keeping its own."""
+    of_kind = [node for node in batch if node.kind == kind]
+    if not of_kind:
+        return ()
+    default = models.DEFAULT_IMAGE_MODEL if kind == NodeKind.IMAGE_GEN else models.DEFAULT_VIDEO_MODEL
+
+    def runs_on(model: str) -> bool:
+        try:
+            for node in of_kind:
+                generation.check(graph, replace(node, data={**node.data, "model": model}))
+        except ApplicationError:
+            return False
+        return True
+
+    usable = [model for model in known if runs_on(model)]
+    current = {str(node.data.get("model") or default) for node in of_kind}
+    if asked:
+        first = [asked]
+    elif len(current) == 1:
+        first = list(current)
+    else:
+        first = [AS_EACH_NODE]
+    return tuple(dict.fromkeys([*first, *usable]))
+
+
+def picked(model: str | None) -> str | None:
+    """A model the approver picked, or None for each node keeping its own."""
+    return None if not model or model == AS_EACH_NODE else model
+
+
+def model_label(key: str) -> str:
+    found = models.IMAGE_MODELS.get(key) or models.VIDEO_MODELS.get(key)
+    return found.label if found else key
+
+
+def takes_of(graph: Graph, node: Node) -> list[Output]:
+    """A node's takes, oldest first: v1 is the first."""
+    return sorted((output for output in graph.outputs if output.node_id == node.id), key=lambda output: output.created_at)
+
+
+def shown_take(graph: Graph, node: Node) -> UUID | None:
+    """The take the node shows: the selected one, else its newest -- as the board does."""
+    takes = takes_of(graph, node)
+    if node.selected_output_id and any(take.id == node.selected_output_id for take in takes):
+        return node.selected_output_id
+    return takes[-1].id if takes else None
+
+
 def labels_of(graph: Graph) -> dict[UUID, str]:
     """A short name for each node: its scene and its place in the row, e.g. 'S03 img2'."""
     sections = {node.id: node for node in graph.nodes if node.kind == NodeKind.SECTION}
@@ -379,9 +514,6 @@ def labels_of(graph: Graph) -> dict[UUID, str]:
 def describe(canvas: Canvas, graph: Graph) -> str:
     nodes = {node.id: node for node in graph.nodes}
     labels = labels_of(graph)
-    takes: dict[UUID, int] = {}
-    for output in graph.outputs:
-        takes[output.node_id] = takes.get(output.node_id, 0) + 1
     inputs: dict[UUID, list[str]] = {}
     for edge in graph.edges:
         source = nodes[edge.source_id]
@@ -412,9 +544,12 @@ def describe(canvas: Canvas, graph: Graph) -> str:
                 + (" sound" if data.get("sound") else "")
             )
             status = str(node.status) + (f" ({node.error})" if node.error else "")
+            numbered = takes_of(graph, node)
+            shown = shown_take(graph, node)
+            listed = ", ".join(f"v{number}{' (selected)' if take.id == shown else ''}" for number, take in enumerate(numbered, 1))
             line = (
-                f"  {labels[node.id]} {node.id}: {status}, {takes.get(node.id, 0)} takes, {settings}\n"
-                f"    prompt: {str(data.get('prompt', ''))[:300]}"
+                f"  {labels[node.id]} {node.id}: {status}, {len(numbered)} takes{': ' + listed if listed else ''}, "
+                f"{settings}\n    prompt: {str(data.get('prompt', ''))[:300]}"
             )
         result = [line]
         for source in inputs.get(node.id, []):

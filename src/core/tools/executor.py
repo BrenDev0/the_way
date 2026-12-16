@@ -18,6 +18,7 @@ from .domain import (
     ToolLocation,
     ToolOutput,
     ToolResult,
+    choices_of,
     chosen_args,
     truncate,
 )
@@ -129,7 +130,7 @@ class Executor:
             requires_approval=tool.requires_approval,
             preview=_build(tool.preview, call.args),
             detail=_build(tool.describe, call.args),
-            choices=tool.choices,
+            choices=choices_of(tool, call.args),
             always_ask=tool.always_ask,
         )
 

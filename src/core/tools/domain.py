@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -6,6 +7,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from src.core.llm.domain import ToolCall
+
+logger = logging.getLogger(__name__)
 
 DENIED = (
     "The user denied this tool call. Do not retry it. Tell them what you were about to "
@@ -62,8 +65,12 @@ class Tool:
     # instead of approving it itself. For calls that spend the user's money.
     always_ask: bool = False
     # Arguments the person approving may set themselves, and the values allowed for each --
-    # which model draws an image, say. Their pick replaces what the model asked for.
-    choices: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # which model draws an image, say. Their pick replaces what the model asked for. A
+    # function of the call's arguments when they depend on it (the first value is the one
+    # offered first); see choices_of.
+    choices: Mapping[str, tuple[str, ...]] | Callable[..., Mapping[str, tuple[str, ...]]] = field(
+        default_factory=dict
+    )
     # Looks at the call's arguments BEFORE the user is asked (it may be async): a message
     # back means the call is refused with it, unasked, so nobody approves a call that cannot
     # work -- a video with no approved storyboard, a timeline with gaps. None lets it through.
@@ -138,13 +145,24 @@ class ClientRequest:
     always_ask: bool = False
 
 
+def choices_of(tool: Tool, args: Mapping[str, Any]) -> Mapping[str, tuple[str, ...]]:
+    """What the approver may pick for this call."""
+    if callable(tool.choices):
+        try:
+            return tool.choices(**args)
+        except Exception:  # noqa: BLE001 -- no choice offered beats no question asked
+            logger.warning("The choices of %s failed", tool.schema.__name__, exc_info=True)
+            return {}
+    return tool.choices
+
+
 def chosen_args(tool: Tool, call: ToolCall, decision: Decision | None) -> dict[str, Any]:
     """The call's arguments with the approver's picks applied -- only for arguments the
     tool offers as choices, and only values it allows, so an approval cannot smuggle in
     anything else."""
     args = dict(call.args)
     for name, value in (decision.args if decision else {}).items():
-        if value in tool.choices.get(name, ()):
+        if value in choices_of(tool, call.args).get(name, ()):
             args[name] = value
     return args
 

@@ -3,7 +3,19 @@
 # details best across repeated edits. Whoever approves the call picks between them.
 FLARE = "gpt-image-2.5-flare"
 SUNBURST = "gpt-image-2.5-sunburst"
-MODELS = (FLARE, SUNBURST)
+OPENAI_MODELS = (FLARE, SUNBURST)
+
+# Google's Nano Banana family, on fal with the organization's fal key -- the endpoints the
+# canvas uses (src/canvases/models.py). Pro follows references and renders text best;
+# Nano Banana is the quick one; 2.1 makes images from text only (no edit endpoint on fal).
+NANO_BANANA_PRO = "nano-banana-pro"
+NANO_BANANA = "nano-banana"
+NANO_BANANA_21 = "nano-banana-2.1"
+FAL_MODELS = (NANO_BANANA_PRO, NANO_BANANA, NANO_BANANA_21)
+# an edit asked of a model that cannot edit is made with this one
+FAL_EDIT_FALLBACK = NANO_BANANA_PRO
+
+MODELS = (*OPENAI_MODELS, *FAL_MODELS)
 DEFAULT_MODEL = FLARE
 
 SIZES = ("auto", "1024x1024", "1536x1024", "1024x1536")
@@ -35,3 +47,7 @@ MAX_REFERENCE_BYTES = 50 * 1024 * 1024
 
 # A single image at max quality can take a while.
 REQUEST_TIMEOUT_SECONDS = 300
+
+# fal takes an aspect ratio, not pixels; and a resolution where OpenAI takes a quality
+FAL_ASPECTS = {"1024x1024": "1:1", "1536x1024": "3:2", "1024x1536": "2:3"}
+FAL_RESOLUTIONS = {"high": "2K", "xhigh": "2K", "max": "4K"}  # anything else: 1K

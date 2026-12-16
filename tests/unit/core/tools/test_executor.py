@@ -395,3 +395,31 @@ def test_schemas_are_exposed_for_binding():
 
 def test_an_empty_registry_exposes_no_schemas():
     assert Executor({}, DenyGate()).schemas == ()
+
+
+class Paint(BaseModel):
+    kind: str
+    model: str | None = None
+
+
+async def test_choices_worked_out_from_the_call_are_offered_and_only_they_are_taken():
+    seen_models: list[str | None] = []
+
+    def paint(kind: str, model: str | None = None) -> str:
+        seen_models.append(model)
+        return "painted"
+
+    def offered(kind: str, **_):
+        return {"model": ("oil", "ink")} if kind == "picture" else {}
+
+    painter = Tool(schema=Paint, handler=paint, requires_approval=True, choices=offered)
+    gate = RecordingGate(decisions=(Decision(approved=True, args={"model": "ink"}),))
+    await executor(gate, Paint=painter).execute([call("Paint", kind="picture")])
+    assert gate.seen[0].choices == {"model": ("oil", "ink")}
+    assert seen_models == ["ink"]
+
+    # a value the call was not offered is not smuggled in
+    gate = RecordingGate(decisions=(Decision(approved=True, args={"model": "ink"}),))
+    await executor(gate, Paint=painter).execute([call("Paint", kind="wall")])
+    assert gate.seen[0].choices == {}
+    assert seen_models == ["ink", None]

@@ -44,12 +44,28 @@ class OpenCanvas(BaseModel):
 
 class ReadCanvas(BaseModel):
     """Read a canvas: its scenes in order, every node with its id, prompt, settings, status
-    and takes, and what is connected to what. With look=true you also get contact sheets of
-    the chosen takes, to judge the images themselves. Read before changing a board the
-    user may have edited by hand."""
+    and numbered takes (v1, v2...; the selected one marked), and what is connected to what.
+    With look=true you also get contact sheets of the takes, each labelled like
+    'S01 img1 v2' and the selected one with a check mark, to judge the images themselves and
+    compare a node's takes. Read before changing a board the user may have edited by hand."""
 
     canvas_id: str = Field(description=CANVAS_ID)
-    look: bool = Field(default=False, description="Also show the chosen images, as contact sheets.")
+    look: bool = Field(default=False, description="Also show the takes, as contact sheets.")
+    node_ids: list[str] = Field(
+        default_factory=list,
+        description="With look: only these nodes, every take of each. Without it, every take "
+        "when they fit, else only the selected ones.",
+    )
+
+
+class SelectCanvasTake(BaseModel):
+    """Choose which of a node's takes is the one shown, exported and passed on to the
+    nodes it feeds (a clip starts from its start frame's selected take). The user can also
+    choose on the board."""
+
+    canvas_id: str = Field(description=CANVAS_ID)
+    node_id: str = Field(description="The node, by the id ReadCanvas shows.")
+    take: int = Field(ge=1, description="The take's number, as ReadCanvas shows it: 1 for v1.")
 
 
 class SceneImageSpec(BaseModel):
@@ -143,11 +159,19 @@ class SetCanvasStyle(BaseModel):
 
 
 class GenerateCanvasNodes(BaseModel):
-    """Generate the images or clips of the given nodes. It spends the user's money: they see
-    the estimated cost and approve before anything runs. The nodes run in the background,
-    up to four at a time, and the canvas shows each result as it arrives -- do not wait
-    for them. A clip can only run once the image it starts from has a take, so generate
-    images first, let the user choose, then the clips."""
+    """Generate the images or clips of the given nodes. The user approves first, and picks
+    the image and clip models there. The nodes run in the background, up to four at a time,
+    and the canvas shows each result as it arrives -- do not wait for them. A clip can only
+    run once the image it starts from has a take, so generate images first, then clips."""
 
     canvas_id: str = Field(description=CANVAS_ID)
     node_ids: list[str] = Field(min_length=1, max_length=500)
+    image_model: str | None = Field(
+        default=None,
+        description="Leave it out: the user picks it when approving. Set it only when the user "
+        "named the model; it replaces the model of every image node in the batch.",
+    )
+    video_model: str | None = Field(
+        default=None,
+        description="As image_model, for the clip nodes.",
+    )

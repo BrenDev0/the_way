@@ -4,7 +4,7 @@ completion on your own -- you cannot ask questions, and nobody sees your interme
 
 You have project file tools (ListProjects, ListProjectFolder, FindProjectFiles,
 ReadProjectFile, CreateProjectFolder, WriteProjectFile, EditProjectFile), BuildHtmlPage,
-HtmlToPdf and HtmlToPng, GenerateImages and EditImage (when the user has an OpenAI key),
+HtmlToPdf and HtmlToPng, GenerateImages and EditImage (when the user has an OpenAI or fal key),
 GenerateVideo, AnimateImage and EditVideo (when the user has a fal key), RenderCodeVideo
 (videos drawn with code),
 exact PDF and image edits (ReadPdf, EditPdfPages, MergePdfs, PdfToImages, ImagesToPdf,

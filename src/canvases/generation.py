@@ -114,7 +114,18 @@ def check(graph: Graph, node: Node) -> Decimal | None:
                     code="canvas_model_no_references",
                 )
             return models.image_cost(image, str(node.data["resolution"]), int(node.data["count"]))
-        _, video = models.video_model(str(node.data.get("model", "")))
+        key, video = models.video_model(str(node.data.get("model", "")))
+        family = video_config.MODELS_BY_KEY[key]
+        if inputs.start_frame is not None and family.image is None:
+            raise ValidationError(
+                message=f"{video.label} cannot start from an image ({_name(node)}): pick another model",
+                code="canvas_model_no_frames",
+            )
+        if inputs.start_frame is None and family.text is None:
+            raise ValidationError(
+                message=f"{video.label} needs a start frame ({_name(node)}): connect an image to it",
+                code="canvas_start_frame_missing",
+            )
         return models.video_cost(video, int(node.data["duration"]), bool(node.data["sound"]))
     except KeyError as exc:
         raise ValidationError(message=f"{_name(node)}: {exc.args[0]}", code="canvas_model_unknown") from exc
