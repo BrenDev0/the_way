@@ -14,10 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.background import control as background_control
 from src.background.domain import BackgroundTask, BackgroundTaskCreate
 from src.background.sqlalchemy import adapter as background_adapter
+from src.canvases.sqlalchemy.access import sql_canvas_access
 from src.conversations.sqlalchemy import adapter as conversations_adapter
 from src.core.bucket.ports import BucketStore
 from src.core.cache.ports import CacheStore
 from src.core.database.sqlalchemy.core import async_session_factory
+from src.core.events.ports import EventStream
 from src.core.tools.ports import ToolEvents
 from src.documents.sqlalchemy import adapter as documents_adapter
 from src.preferences.sqlalchemy import adapter as preferences_adapter
@@ -53,7 +55,10 @@ async def resume_task_in_its_own_session(cache: CacheStore, task_id: UUID, user_
 
 
 def sql_tool_ports(
-    session: AsyncSession, cache: CacheStore | None = None, user_id: UUID | None = None
+    session: AsyncSession,
+    cache: CacheStore | None = None,
+    user_id: UUID | None = None,
+    event_stream: EventStream | None = None,
 ) -> ToolPorts:
     async def list_skills_fn(organization_id: UUID):
         # the organization's skills and this person's own: a run is on behalf of one person
@@ -84,6 +89,7 @@ def sql_tool_ports(
         count_personal_skills_fn=partial(skills_adapter.count_personal, session),
         get_skill_in_scope_fn=partial(skills_adapter.get_in_scope, session),
         delete_skill_in_scope_fn=partial(skills_adapter.delete_for_organization, session),
+        canvases=sql_canvas_access(event_stream) if event_stream is not None else None,
     )
 
 
@@ -99,6 +105,7 @@ def sql_tool_context(
     conversation_id: UUID | None = None,
     events: ToolEvents | None = None,
     cache: CacheStore | None = None,
+    event_stream: EventStream | None = None,
 ) -> ToolContext:
     """A run's context on the database, through `session`."""
     return ToolContext(
@@ -109,7 +116,7 @@ def sql_tool_context(
         credentials=credentials,
         llm_factory=llm_factory,
         files=project_files(session, organization_id, user_id, bucket_store),
-        ports=sql_tool_ports(session, cache, user_id),
+        ports=sql_tool_ports(session, cache, user_id, event_stream),
         conversation_id=conversation_id,
         events=events,
     )

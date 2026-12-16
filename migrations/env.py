@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 import src.api_keys.sqlalchemy
 import src.background.sqlalchemy
+import src.canvases.sqlalchemy
 import src.conversations.sqlalchemy
 import src.documents.sqlalchemy
 import src.invitations.sqlalchemy

@@ -170,6 +170,7 @@ async def run_turn(
                 conversation_id=conversation.id,
                 events=events,
                 cache=cache,
+                event_stream=event_stream,
             )
             desktop = conversation.client is ConversationClient.DESKTOP
 

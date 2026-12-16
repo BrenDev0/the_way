@@ -12,6 +12,7 @@ from sqlalchemy.pool import NullPool
 
 import src.api_keys.sqlalchemy
 import src.background.sqlalchemy
+import src.canvases.sqlalchemy
 import src.conversations.sqlalchemy
 import src.documents.sqlalchemy
 import src.invitations.sqlalchemy

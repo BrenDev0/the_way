@@ -11,6 +11,7 @@ from src.background.ports import (
     ResumeTaskFn,
     StopTaskFn,
 )
+from src.canvases.ports import CanvasAccess
 from src.conversations.ports import SearchMessagesFn
 from src.core.bucket.ports import BucketStore
 from src.core.llm.ports import LLM
@@ -86,6 +87,9 @@ class ToolPorts:
     count_personal_skills_fn: CountPersonalSkillsFn | None = None
     get_skill_in_scope_fn: GetSkillInScopeFn | None = None
     delete_skill_in_scope_fn: DeleteSkillInScopeFn | None = None
+    # video canvases, each call in a transaction of its own; unset where nothing can publish
+    # their changes, and the canvas tools are then not offered
+    canvases: CanvasAccess | None = None
 
 
 @dataclass(frozen=True)

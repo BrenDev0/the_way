@@ -6,6 +6,7 @@ desktop and background tools on top, the background worker keeps an allowlist.
 """
 
 from src.assistants.context import ToolContext
+from src.canvases import tools as canvas_tools
 from src.core.tools.domain import Tool
 from src.crm import tools as crm_tools
 from src.exports import tools as export_tools
@@ -37,6 +38,7 @@ def server_tools(context: ToolContext) -> dict[str, Tool]:
         **(image_tools.build(context) if image_tools.available(context) else {}),
         **video_tools.build_local(context),
         **(video_tools.build(context) if video_tools.available(context) else {}),
+        **canvas_tools.build(context),
     }
 
 
